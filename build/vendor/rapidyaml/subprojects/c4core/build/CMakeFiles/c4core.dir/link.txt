@@ -1,0 +1,2 @@
+C:\msys64\ucrt64\bin\ar.exe qc libc4core.a CMakeFiles/c4core.dir/src/c4/alloc.cpp.obj CMakeFiles/c4core.dir/src/c4/base64.cpp.obj CMakeFiles/c4core.dir/src/c4/char_traits.cpp.obj CMakeFiles/c4core.dir/src/c4/error.cpp.obj CMakeFiles/c4core.dir/src/c4/format.cpp.obj CMakeFiles/c4core.dir/src/c4/language.cpp.obj CMakeFiles/c4core.dir/src/c4/memory_resource.cpp.obj CMakeFiles/c4core.dir/src/c4/memory_util.cpp.obj CMakeFiles/c4core.dir/src/c4/utf.cpp.obj CMakeFiles/c4core.dir/src/c4/version.cpp.obj
+C:\msys64\ucrt64\bin\ranlib.exe libc4core.a

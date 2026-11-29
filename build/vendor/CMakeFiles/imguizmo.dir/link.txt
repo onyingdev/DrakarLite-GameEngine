@@ -1,0 +1,2 @@
+C:\msys64\ucrt64\bin\ar.exe qc libimguizmo.a "CMakeFiles/imguizmo.dir/ImGuizmo-1.10/src/ImGuizmo.cpp.obj"
+C:\msys64\ucrt64\bin\ranlib.exe libimguizmo.a
