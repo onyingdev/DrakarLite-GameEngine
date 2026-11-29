@@ -11,3 +11,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_subdirectory(vendor)
+
+# testing executable
+add_executable(Testing testing.cpp)
+target_link_libraries(Testing PRIVATE glfw glad)
+
+# cmake -B build                # re-configure (the generator is already cached in build/)
+# cmake --build build -j        # build everything
+# .\build\Testing.exe           # run
