@@ -1,0 +1,68 @@
+# GLFW
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
+add_subdirectory(GLFW SYSTEM) # target: glfw
+
+# GLAD
+add_library(glad STATIC glad/glad.c)
+target_include_directories(glad SYSTEM PUBLIC glad) # include <glad/glad.h>
+
+# glm
+add_library(glm INTERFACE)
+target_include_directories(glm SYSTEM INTERFACE glm) # include <glm/glm.hpp>
+
+# stb image
+add_library(stb INTERFACE)
+target_include_directories(stb SYSTEM INTERFACE stb)
+
+# nlohmann json
+add_library(nlohmann_json INTERFACE)
+target_include_directories(nlohmann_json SYSTEM INTERFACE json)  # #include <nlohmann/json.hpp>
+
+# tinygltf (model loader)
+add_library(tinygltf INTERFACE)
+target_include_directories(tinygltf SYSTEM INTERFACE tinyglTF/tinygltf-release)
+target_link_libraries(tinygltf INTERFACE nlohmann_json stb)
+
+# rapidyaml
+set(RYML_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory(rapidyaml SYSTEM)                 # target: ryml
+
+# Dear ImGUI + GLFW/Opengl3D backends
+set(IMGUI_DIR imgui-docking)
+add_library(imgui STATIC
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/imgui_demo.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+)
+target_include_directories(imgui SYSTEM PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
+target_link_libraries(imgui PUBLIC glfw)
+
+# ImGuizmo
+add_library(imguizmo STATIC ImGuizmo-1.10/src/ImGuizmo.cpp)
+target_include_directories(imguizmo SYSTEM PUBLIC ImGuizmo-1.10/src)
+target_link_libraries(imguizmo PUBLIC imgui)
+
+# imgui-node editor (not used for now)
+# set(NODE_DIR imgui-node-editor-0.9.3)
+# add_library(imgui_node_editor STATIC
+#     ${NODE_DIR}/crude_json.cpp
+#     ${NODE_DIR}/imgui_canvas.cpp
+#     ${NODE_DIR}/imgui_node_editor.cpp
+#     ${NODE_DIR}/imgui_node_editor_api.cpp
+# )
+# target_include_directories(imgui_node_editor SYSTEM PUBLIC ${NODE_DIR})
+# target_link_libraries(imgui_node_editor PUBLIC imgui)
+
+# tinyfiledialogs (native OS window file explore)
+add_library(tinyfiledialogs STATIC tinyfiledialogs/tinyfiledialogs.c)
+target_include_directories(tinyfiledialogs SYSTEM PUBLIC tinyfiledialogs)
+if(WIN32)
+    target_link_libraries(tinyfiledialogs PRIVATE comdlg32 ole32)
+endif()
