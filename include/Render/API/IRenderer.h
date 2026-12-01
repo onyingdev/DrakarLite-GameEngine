@@ -1,5 +1,8 @@
 // renderer interface, agnostic backend. Makes use of factory pattern
 #pragma once
+
+#include "Render/API/RendererCreateInfo.h"
+
 //include render settings
 // include render types (lights, uniforms, models, camera, material etc)
 // i think I should decouple the render types onto separete files, the og engine has
@@ -10,9 +13,10 @@ class IRenderer {
         virtual ~IRenderer() = default;
 
         // initialization. framebuffer size is the final window
-        virtual bool init(int framebufferWidth, int framebufferHeight) = 0;
+        virtual void init(const RendererCreateInfo& createInfo) = 0;
 
         // TODO: once we include render settings by yaml/json implement this function
+        // should also consider of passing EVERYTHING via VFS instead of skipping certain files.
         //virtual void applySettings(const RenderSettings& settings) = 0;
         //virtual const RenderSettings& settings() const = 0;
 
@@ -20,6 +24,7 @@ class IRenderer {
         virtual void onResize(int framebufferWidth, int framebufferHeight) = 0;
 
         //virtual void beginScene(const CameraView& camera) = 0;
+        virtual void beginScene() = 0; // no camera for now
         //virtual void setLights(const LightSet& lights) = 0;
         //virtual void submit(const RenderItem& item) = 0;
         //virtual void endScene() = 0;
@@ -28,7 +33,7 @@ class IRenderer {
         //
         // draw wireframe debugger
         //
-        // resize taget
+        // resize taget, for when we have models and we have to rescale them for each resize so perspective is not distorted
         //
         // flush scene
         //
