@@ -19,11 +19,25 @@ Graphics:
 - Image based lighting
 - Torrence BRDF
 
+Compilation, execute on root:
+```powershell
+cmake -B build
+cmake --build build -j
+```
+
+Clean rebuild:
+```powershell
+Remove-Item -Recurse -Force build
+cmake -B build -G "MinGW Makefiles"
+cmake --build build -j
+```
+
+
+
 AI usage:
 This project also serves as a learning project, AI integration has been limited to:
 - Debugging
 - Partial code review
 - Language helper
 
-- All architectural decisions has been made by hand
-- Most of the coding is done by hand, for debugging it may correct some code.
+- All architectural decisions has been made by hand and documented

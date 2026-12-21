@@ -16,18 +16,30 @@ add_subdirectory(vendor)
 add_library(DrakarEngine STATIC
     src/Render/GL/GLFWWindow.cpp
     src/Render/GL/OpenGLRenderer.cpp
+    src/Render/GL/GLModel.cpp
+    src/Render/Assets/GLTFLoader.cpp
 )
 target_include_directories(DrakarEngine PUBLIC include)
 target_link_libraries(DrakarEngine PUBLIC glad glfw glm)
+target_link_libraries(DrakarEngine PRIVATE tinygltf)
 target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)
 
 # testing executable
-# add_executable(Testing testing.cpp)
-# target_link_libraries(Testing PRIVATE glfw glad)
+add_executable(Testing testing.cpp)
+target_link_libraries(Testing PRIVATE glfw glad)
+target_link_libraries(Testing PRIVATE DrakarEngine)
 
-add_executable(DrakarLite main.cpp)
-target_link_libraries(DrakarLite PRIVATE DrakarEngine)
+add_custom_command(TARGET Testing POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)
+
+# add_executable(DrakarLite main.cpp)
+# target_link_libraries(DrakarLite PRIVATE DrakarEngine)
 
 # cmake -B build                # re-configure (the generator is already cached in build/)
 # cmake --build build -j        # build everything
 # .\build\Testing.exe           # run
+
+# Remove-Item -Recurse -Force build #clean up build
+# cmake -B build -G "MinGW Makefiles"
+# cmake --build build -j
