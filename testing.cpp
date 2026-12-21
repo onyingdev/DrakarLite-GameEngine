@@ -18,6 +18,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include "Render/Assets/GLTFLoader.h"
 #include "Render/GL/GLmodel.h"
+#include "Render/GL/GLShader.h"
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
@@ -143,10 +144,12 @@ int main() {
 
 // -------------------- shaders
 
-    std::vector<std::string> paths = { "assets/shaders/basic.vs", "assets/shaders/basic.fs" };
-    std::vector<GLenum> kinds      = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }; //add more if using more types
+    // std::vector<std::string> paths = { "assets/shaders/basic.vs", "assets/shaders/basic.fs" };
+    // std::vector<GLenum> kinds      = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }; //add more if using more types
 
-    unsigned int shaderProgram = buildProgram(paths, kinds);
+    // unsigned int shaderProgram = buildProgram(paths, kinds);
+
+    auto shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
 
 // ----------------- set up vertex and buffers data
 
@@ -184,24 +187,21 @@ int main() {
         processInput(window);
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glUseProgram(shaderProgram);
+        shader->use();
 
         //spinning
         glm::mat4 projection = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 100.0f);
         glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 3.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
         glm::mat4 modelMatrix = glm::rotate(glm::mat4(1.0f), (float)glfwGetTime(), glm::vec3(0.0f, 1.0f, 0.0f));
 
-        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
-        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(modelMatrix));
-        glUniform1i(glGetUniformLocation(shaderProgram, "texture_diffuse"), 0);
+
+        //TODO: put all these onto a mesh component
+        shader->setMat4("projection", projection);
+        shader->setMat4("view", view);
+        shader->setMat4("model", modelMatrix);
+        shader->setInt("texture_diffuse", 0);
 
         model->Draw();
-
-        //draw
-        glUseProgram(shaderProgram);
-        //glBindVertexArray(VAO);
-        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -210,7 +210,8 @@ int main() {
     //glDeleteVertexArrays(1, &VAO);
     //glDeleteBuffers(1, &VBO);
    // glDeleteBuffers(1, &EBO);
-    glDeleteProgram(shaderProgram);
+    model.reset(); //cleaning model data
+    shader.reset();
 
     glfwTerminate();
     return 0;
