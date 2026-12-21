@@ -5,12 +5,12 @@ This project is a lightweight game/graphics engine build on C++. Aims to be a qu
 Also serves as an engine review.
 
 Features (planned same as Drakar Engine):
-- Modular engine core
+- Modular engine core OK
 - Game Components
 - Scenes
 - Forward and Deferred Rendering
 - Clustered shading
-- Modular Graphics API layer
+- Modular Graphics API layer OK
 - Modular Physics API layer
 - Basic ImGUI for UI
 - Simple Virtual File System (less complex than the original)
