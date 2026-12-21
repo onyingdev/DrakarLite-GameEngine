@@ -8,12 +8,26 @@
 #include <string>
 #include <cstdint>
 #include <stdexcept>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
+//rendering and settings
 #include "Render/API/IRenderer.h"
 #include "Render/GL/OpenGLRenderer.h"
 #include "Render/API/IWindow.h"
 #include "Render/GL/GLFWWindow.h"
 #include "Core/Config/EngineSettings.h"
+
+//model loading
+#include "Render/API/IModel.h"
+#include "Render/Assets/ModelData.h"
+#include "Render/Assets/GLTFLoader.h"
+#include "Render/GL/GLmodel.h"
+
+// shaders
+#include "Render/API/IShader.h"
+#include "Render/GL/GLShader.h"
 
 //the original engine feature different engine modes depending of release or development
 
@@ -38,6 +52,10 @@ public:
 
     static Engine& instance() { return *s_instance; }
 
+    //to test model loading on engine.h
+        //ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
+        //auto model = std::make_unique<GLModel>(data);
+
 // ----------------- functions
 
     //PlayState playState() const { return m_playState; }
@@ -55,6 +73,10 @@ public:
         
         m_window   = createWindow(m_settings.window);
         m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get() });
+        //TODO: decouple for a custom shader loader interface and models too
+        m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
+        ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
+        model = std::make_unique<GLModel>(data);
         //Services::provide(m_window.get()); afterwards we will build the service locator
     }
 
@@ -87,6 +109,26 @@ public:
         m_lastFrame = now;
 
         m_renderer->beginScene();    // clear to the teal colour
+        m_shader->use();
+
+
+        //spinning effect, remove this later
+        const int height = m_window->height() > 0 ? m_window->height() : 1;
+        const float aspect = static_cast<float>(m_window->width()) / static_cast<float>(height);
+        glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
+        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 3.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        glm::mat4 modelMatrix = glm::rotate(glm::mat4(1.0f), (float)glfwGetTime(), glm::vec3(0.0f, 1.0f, 0.0f));
+
+
+        //testing model rendering
+        m_shader->setMat4("projection", projection);
+        m_shader->setMat4("view", view);
+        m_shader->setMat4("model", modelMatrix);
+        m_shader->setInt("texture_diffuse", 0);
+
+        model->Draw();
+
+
         m_window->swapBuffers();     // show it
         m_window->pollEvents();      // answer the OS, handle X and resize
     }
@@ -94,6 +136,8 @@ public:
     void shutdown() {
         //clears and resets everthing, shaders, scenes, objects, camera and shutsdown jobs
         //unload scenes from memory, for now simply turn it off
+        model.reset(); //model cleanup
+        m_shader.reset();
         if (!m_window) return;
     }
 
@@ -111,6 +155,10 @@ private:
     //services
     std::unique_ptr<IWindow>         m_window;
     std::unique_ptr<IRenderer>      m_renderer;
+
+    //testing shader and models
+    std::unique_ptr<IShader>      m_shader;
+    std::unique_ptr<IModel>      model;
 
 // ------------- factory creator functions
 

@@ -12,3 +12,11 @@ public:
 use actions to bind the control to said device
 keyboard, regular pc -> GLFW
 other stuff -> need research
+
+
+VFS improvements.
+
+    issue paths are complicated, and linking depends on each OS and system. 
+    Suggested solution: 
+        a universal VFS with find(file_name.type), finds said file and need to register the folder
+        issue comes in form of repeated file names. In that case for textures or files that needs to be more precise we use another function which is path(/relative_path/from_project_root). Idk need further investigation.
