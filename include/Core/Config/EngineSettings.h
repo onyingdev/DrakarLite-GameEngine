@@ -4,7 +4,7 @@
 #include <iostream>
 #include <cctype>
 //#include <nlohmann/json.hpp>
-//#include "Render/API/RenderSettings.h"
+#include "Render/API/RenderSettings.h"
 
 /// Graphics backend. Drives both the renderer factory and the window creation pat
 //already defined n RendererCreateInfo
@@ -81,7 +81,7 @@ struct WindowSettings {
 struct EngineSettings {
     RenderBackend    backend = RenderBackend::OpenGL;
     WindowSettings   window;
-    //RenderSettings   render;    ///< internal resolution + AA, consumed by IRenderer
+    RenderSettings   render;    ///< internal resolution + AA, consumed by IRenderer
 
 private:
 

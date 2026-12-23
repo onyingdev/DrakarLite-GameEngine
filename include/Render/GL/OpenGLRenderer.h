@@ -17,6 +17,14 @@ class OpenGLRenderer : public IRenderer {
         void finishWindow() override;
 
     private:
+        // window size
         int m_width  = 0;
         int m_height = 0;
+
+        // internal resolution: the scene is drawn at this size, then scaled onto the window
+        int m_renderWidth  = 0;
+        int m_renderHeight = 0;
+        unsigned int m_fbo          = 0;
+        unsigned int m_colorTexture = 0;
+        unsigned int m_depthBuffer  = 0;
 };

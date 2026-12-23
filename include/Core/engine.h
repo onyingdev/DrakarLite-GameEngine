@@ -14,6 +14,7 @@
 
 //rendering and settings
 #include "Render/API/IRenderer.h"
+#include "Render/API/RenderSettings.h"
 #include "Render/GL/OpenGLRenderer.h"
 #include "Render/API/IWindow.h"
 #include "Render/GL/GLFWWindow.h"
@@ -71,7 +72,7 @@ public:
         //build window
         
         m_window   = createWindow(m_settings.window);
-        m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get() });
+        m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get(), .render = m_settings.render });
         //TODO: decouple for a custom shader loader interface and models too
         m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
         ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
@@ -118,8 +119,7 @@ public:
 
 
         //spinning effect, remove this later
-        const int height = m_window->height() > 0 ? m_window->height() : 1;
-        const float aspect = static_cast<float>(m_window->width()) / static_cast<float>(height);
+        const float aspect = (float)m_settings.render.renderWidth / (float)m_settings.render.renderHeight;
         glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
         glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 3.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
         glm::mat4 modelMatrix = glm::rotate(glm::mat4(1.0f), (float)glfwGetTime(), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -134,6 +134,7 @@ public:
         model->Draw();
 
 
+        m_renderer->finishWindow();  // copy the finished picture onto the window
         m_window->swapBuffers();     // show it
         m_window->pollEvents();      // answer the OS, handle X and resize
     }

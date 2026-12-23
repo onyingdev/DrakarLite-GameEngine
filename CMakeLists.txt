@@ -26,13 +26,13 @@ target_link_libraries(DrakarEngine PRIVATE tinygltf)
 target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)
 
 # testing executable
-# add_executable(Testing testing.cpp)
-# target_link_libraries(Testing PRIVATE glfw glad)
-# target_link_libraries(Testing PRIVATE DrakarEngine)
+add_executable(Testing testing.cpp)
+target_link_libraries(Testing PRIVATE glfw glad)
+target_link_libraries(Testing PRIVATE DrakarEngine)
 
-# add_custom_command(TARGET Testing POST_BUILD
-#     COMMAND ${CMAKE_COMMAND} -E copy_directory
-#             ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)
+add_custom_command(TARGET Testing POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)
 
 add_executable(DrakarLite main.cpp)
 target_link_libraries(DrakarLite PRIVATE DrakarEngine)
