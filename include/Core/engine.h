@@ -45,7 +45,6 @@ public:
     }
     ~Engine() { shutdown(); if (s_instance == this) s_instance = nullptr; }
 
-    //this disables copies of engine, based on Game Programming Patterns we dont use singletons
     //simply create and engine through main and pass the reference
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -108,6 +107,12 @@ public:
         m_deltaTime = now - m_lastFrame;
         m_lastFrame = now;
 
+        if (m_window->width() != m_viewWidth || m_window->height() != m_viewHeight) {
+            m_viewWidth  = m_window->width();
+            m_viewHeight = m_window->height();
+            m_renderer->onResize(m_viewWidth, m_viewHeight);
+        }
+
         m_renderer->beginScene();    // clear to the teal colour
         m_shader->use();
 
@@ -145,6 +150,10 @@ private:
 // ----------------- variables
     inline static Engine* s_instance = nullptr; //engine instance
     EngineSettings m_settings;
+
+    //window resolution
+    int m_viewWidth  = 0;
+    int m_viewHeight = 0;
 
     std::uint64_t m_frameNo = 0;    //used for debugging
     float m_deltaTime      = 0.0f;
