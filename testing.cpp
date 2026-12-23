@@ -21,6 +21,12 @@
 #include "Render/GL/GLmodel.h"
 #include "Render/GL/GLShader.h"
 
+//gameobject testing
+#include "Core/Scene/World.h"
+#include "Components/MeshComponent.h"
+#include "Components/SpinComponent.h"
+#include "Components/HealthComponent.h"
+
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
     glViewport(0, 0, width, height);
@@ -94,95 +100,6 @@ unsigned int buildProgram(const std::vector<std::string>& paths,
     for (unsigned int s : shaders) glDeleteShader(s);
 
     return program;
-}
-
-// ------------------------------ GameObject proposal (testing with plain structs)
-// Root scene -> items -> nested scenes. A nested scene is a link to its source, not a copy.
-
-struct Transform3D {
-    glm::vec3 position{0.0f};   // relative to the parent
-    glm::vec3 rotation{0.0f};   // degrees
-    glm::vec3 scale{1.0f};
-
-    glm::mat4 matrix() const {
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), position);
-        m = glm::rotate(m, glm::radians(rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-        m = glm::rotate(m, glm::radians(rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-        m = glm::rotate(m, glm::radians(rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
-        return glm::scale(m, scale);
-    }
-};
-
-struct Transform2D {
-    glm::vec2 position{0.0f};   // top-left corner, 0..1 of the parent's box (the window if no parent)
-    glm::vec2 size{100.0f};     // pixels, so shapes don't stretch with the window
-    float rotation = 0.0f;      // degrees
-};
-
-// base of every component. draw does nothing here, the types that show something override it
-struct Component {
-    virtual ~Component() = default;
-
-    // world = where to draw. The item passes it in, so the same component works on a GameItem and a CanvasItem
-    virtual void draw(const glm::mat4& /*world*/, GLShader& /*shader*/) const {}
-};
-
-struct MeshComponent : Component {
-    const GLModel* model = nullptr;   // shared and locked, the component doesn't own it
-
-    void draw(const glm::mat4& world, GLShader& shader) const override {
-        if (!model) return;
-        shader.setMat4("model", world);
-        model->Draw();
-    }
-};
-
-struct Scene;
-
-// what GameItem and CanvasItem have in common. Items own their components, so they can be moved but not copied
-struct Item {
-    std::string name;
-    std::vector<std::unique_ptr<Component>> components;
-    std::shared_ptr<Scene> scene;   // nested scene, shared by everyone who points to it
-};
-
-struct GameItem : Item {
-    Transform3D transform;          // built in
-    std::vector<GameItem> children;
-};
-
-// placed on the window, but what it shows can be 3D
-struct CanvasItem : Item {
-    Transform2D transform;          // built in
-    std::vector<CanvasItem> children;
-};
-
-struct Scene {
-    std::string name;
-    std::vector<GameItem> gameItems;
-    std::vector<CanvasItem> canvasItems;
-};
-
-// one per running game. The root is a normal scene, it's the root only because the world points to it
-struct World {
-    std::shared_ptr<Scene> root;
-};
-
-// TODO: a scene that contains itself would never stop drawing, refuse it when adding
-void drawItem(const GameItem& item, const glm::mat4& parent, GLShader& shader)
-{
-    glm::mat4 world = parent * item.transform.matrix();
-
-    for (const auto& component : item.components)
-        component->draw(world, shader);
-
-    for (const GameItem& child : item.children)
-        drawItem(child, world, shader);
-
-    if (item.scene) {
-        for (const GameItem& child : item.scene->gameItems)
-            drawItem(child, world, shader);
-    }
 }
 
 int main() {
@@ -272,51 +189,52 @@ int main() {
 
 
 
-    // ---------------- scene test: one car scene, placed twice
+    // ---------------- scene test: one car scene (the recipe), placed three times
     auto car = std::make_shared<Scene>();
     car->name = "car";
 
-    GameItem body;
-    body.name = "body";
-    auto bodyMesh = std::make_unique<MeshComponent>();
-    bodyMesh->model = model.get();
-    body.components.push_back(std::move(bodyMesh));
+    auto body = std::make_unique<GameItem>();
+    body->name = "body";
+    body->addComponent<MeshComponent>()->model = model.get();
+    body->addComponent<SpinComponent>();
+    body->addComponent<HealthComponent>();
     car->gameItems.push_back(std::move(body));
 
     World world;
     world.root = std::make_shared<Scene>();
     world.root->name = "root";
 
-    GameItem carA;
-    carA.name = "carA";
-    carA.transform.position.x = -2.0f;
-    carA.scene = car;
+    auto carA = std::make_unique<GameItem>();
+    carA->name = "carA";
+    carA->transform.position.x = -2.0f;
+    carA->scene = car;
     world.root->gameItems.push_back(std::move(carA));
 
-    GameItem carB;
-    carB.name = "carB";
-    carB.transform.position.x = 2.0f;
-    carB.scene = car;
+    auto carB = std::make_unique<GameItem>();
+    carB->name = "carB";
+    carB->transform.position.x = 2.0f;
+    carB->scene = car;
     world.root->gameItems.push_back(std::move(carB));
 
     // the same car again, this time in a box on the window
-    CanvasItem carBox;
-    carBox.name = "carBox";
-    carBox.transform.position = glm::vec2(0.53f, 0.53f);   // top-right corner
-    carBox.transform.size = glm::vec2(200.0f);
-    carBox.scene = car;
+    auto carBox = std::make_unique<CanvasItem>();
+    carBox->name = "carBox";
+    carBox->transform.position = glm::vec2(0.53f, 0.53f);
+    carBox->transform.size = glm::vec2(200.0f);
+    carBox->scene = car;
     world.root->canvasItems.push_back(std::move(carBox));
 
     // a canvas item with a 3D component directly on it, no scene needed
-    CanvasItem meshBox;
-    meshBox.name = "meshBox";
-    meshBox.transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
-    meshBox.transform.size = glm::vec2(150.0f);
-    auto boxMesh = std::make_unique<MeshComponent>();
-    boxMesh->model = model.get();
-    meshBox.components.push_back(std::move(boxMesh));
+    auto meshBox = std::make_unique<CanvasItem>();
+    meshBox->name = "meshBox";
+    meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
+    meshBox->transform.size = glm::vec2(150.0f);
+    meshBox->addComponent<MeshComponent>()->model = model.get();
     world.root->canvasItems.push_back(std::move(meshBox));
 
+    std::cout << "SPACE = play / stop\n";
+    bool  spaceWasDown = false;
+    float lastTime     = (float)glfwGetTime();
 
     while(!glfwWindowShouldClose(window))
     {
@@ -329,27 +247,51 @@ int main() {
         glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 
         float time = (float)glfwGetTime();
-        car->gameItems[0].transform.rotation.y = time * 50.0f;     // edit the source: both cars spin
-        world.root->gameItems[0].transform.position.y = std::sin(time);   // edit one placement: only carA bobs
+        float dt   = time - lastTime;
+        lastTime   = time;
 
+        bool spaceDown = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+        if (spaceDown && !spaceWasDown) {   // only on the frame it goes down
+            if (world.live) {
+                world.stop();
+            } else {
+                world.play();
+
+                // damage carA only: carB and the recipe must stay at 100
+                auto* healthA = world.live->gameItems[0]->scene->gameItems[0]->getComponent<HealthComponent>();
+                auto* healthB = world.live->gameItems[1]->scene->gameItems[0]->getComponent<HealthComponent>();
+                auto* recipe  = car->gameItems[0]->getComponent<HealthComponent>();
+                healthA->health -= 25.0f;
+                std::cout << "carA " << healthA->health << ", carB " << healthB->health
+                          << ", recipe " << recipe->health << "\n";
+            }
+        }
+        spaceWasDown = spaceDown;
+
+        if (world.live) {
+            world.live->update(dt);   // every car spins, through its own SpinComponent
+            world.live->gameItems[0]->transform.position.y = std::sin(time);   // only carA bobs
+        }
+
+        Scene& scene = world.active();
 
         shader->setMat4("projection", projection);
         shader->setMat4("view", view);
         shader->setInt("texture_diffuse", 0);
 
-        for (const GameItem& item : world.root->gameItems)
-            drawItem(item, glm::mat4(1.0f), *shader);
+        for (const auto& item : scene.gameItems)
+            item->draw(glm::mat4(1.0f), *shader);
 
         // canvas goes last, on top of the world. Each box is a small window with its own camera
         // for now only the 3D items of top-level boxes: 2D items need a 2D shader
         int windowWidth, windowHeight;
         glfwGetFramebufferSize(window, &windowWidth, &windowHeight);
 
-        for (const CanvasItem& item : world.root->canvasItems) {
-            int w = (int)item.transform.size.x;
-            int h = (int)item.transform.size.y;
-            int x = (int)(item.transform.position.x * windowWidth);
-            int y = windowHeight - (int)(item.transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
+        for (const auto& item : scene.canvasItems) {
+            int w = (int)item->transform.size.x;
+            int h = (int)item->transform.size.y;
+            int x = (int)(item->transform.position.x * windowWidth);
+            int y = windowHeight - (int)(item->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
 
             // clear only this box, so the world can't cover it
             //this clears a section of the screen
@@ -370,12 +312,12 @@ int main() {
             shader->setMat4("projection", glm::perspective(glm::radians(45.0f), (float)w / h, 0.1f, 100.0f));
             shader->setMat4("view", glm::lookAt(glm::vec3(0.0f, 1.0f, 5.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
 
-            for (const auto& component : item.components)
+            for (const auto& component : item->components)
                 component->draw(glm::mat4(1.0f), *shader);
 
-            if (item.scene) {
-                for (const GameItem& child : item.scene->gameItems)
-                    drawItem(child, glm::mat4(1.0f), *shader);
+            if (item->scene) {
+                for (const auto& child : item->scene->gameItems)
+                    child->draw(glm::mat4(1.0f), *shader);
             }
         }
 

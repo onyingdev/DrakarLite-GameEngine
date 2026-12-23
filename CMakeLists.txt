@@ -14,6 +14,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_subdirectory(vendor)
 
 add_library(DrakarEngine STATIC
+    src/Core/Scene/Item.cpp
+    src/Core/Scene/Scene.cpp
     src/Render/GL/GLFWWindow.cpp
     src/Render/GL/OpenGLRenderer.cpp
     src/Render/GL/GLModel.cpp
