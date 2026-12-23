@@ -14,6 +14,7 @@
 
 //rendering and settings
 #include "Render/API/IRenderer.h"
+#include "Render/API/RenderSettings.h"
 #include "Render/GL/OpenGLRenderer.h"
 #include "Render/API/IWindow.h"
 #include "Render/GL/GLFWWindow.h"
@@ -28,6 +29,11 @@
 // shaders
 #include "Render/API/IShader.h"
 #include "Render/GL/GLShader.h"
+
+//world, scenes, items and components
+#include "Core/Scene/World.h"
+#include "Components/MeshComponent.h"
+#include "Components/SpinComponent.h"
 
 //the original engine feature different engine modes depending of release or development
 
@@ -45,7 +51,6 @@ public:
     }
     ~Engine() { shutdown(); if (s_instance == this) s_instance = nullptr; }
 
-    //this disables copies of engine, based on Game Programming Patterns we dont use singletons
     //simply create and engine through main and pass the reference
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -72,12 +77,57 @@ public:
         //build window
         
         m_window   = createWindow(m_settings.window);
-        m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get() });
+        m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get(), .render = m_settings.render });
         //TODO: decouple for a custom shader loader interface and models too
         m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
         ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
         model = std::make_unique<GLModel>(data);
         //Services::provide(m_window.get()); afterwards we will build the service locator
+
+        //test scene, remove once scenes load from files: one car scene, placed twice
+        auto car = std::make_shared<Scene>();
+        car->name = "car";
+
+        auto body = std::make_unique<GameItem>();
+        body->name = "body";
+        body->addComponent<MeshComponent>()->model = model.get();
+        body->addComponent<SpinComponent>();
+        car->gameItems.push_back(std::move(body));
+
+        m_world.root = std::make_shared<Scene>();
+        m_world.root->name = "root";
+
+        auto carA = std::make_unique<GameItem>();
+        carA->name = "carA";
+        carA->transform.position.x = -2.0f;
+        carA->scene = car;
+        m_world.root->gameItems.push_back(std::move(carA));
+
+        auto carB = std::make_unique<GameItem>();
+        carB->name = "carB";
+        carB->transform.position.x = 2.0f;
+        carB->scene = car;
+        m_world.root->gameItems.push_back(std::move(carB));
+
+        // the same car in a box on the window
+        auto carBox = std::make_unique<CanvasItem>();
+        carBox->name = "carBox";
+        carBox->transform.position = glm::vec2(0.8f, 0.03f);   // top-right corner
+        carBox->transform.size = glm::vec2(200.0f);
+        carBox->scene = car;
+        m_world.root->canvasItems.push_back(std::move(carBox));
+
+        // a canvas item with a 3D component directly on it, no scene needed
+        auto meshBox = std::make_unique<CanvasItem>();
+        meshBox->name = "meshBox";
+        meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
+        meshBox->transform.size = glm::vec2(150.0f);
+        meshBox->addComponent<MeshComponent>()->model = model.get();
+        m_world.root->canvasItems.push_back(std::move(meshBox));
+
+        m_world.play();   // no editor yet, so the game starts right away
+
+        m_lastFrame = static_cast<float>(m_window->time());   // so loading time doesn't count as the first frame
     }
 
     //create renderer
@@ -108,26 +158,48 @@ public:
         m_deltaTime = now - m_lastFrame;
         m_lastFrame = now;
 
+        if (m_window->width() != m_viewWidth || m_window->height() != m_viewHeight) {
+            m_viewWidth  = m_window->width();
+            m_viewHeight = m_window->height();
+            m_renderer->onResize(m_viewWidth, m_viewHeight);
+        }
+
+        if (m_world.live) m_world.live->update(m_deltaTime);
+
         m_renderer->beginScene();    // clear to the teal colour
         m_shader->use();
 
-
-        //spinning effect, remove this later
-        const int height = m_window->height() > 0 ? m_window->height() : 1;
-        const float aspect = static_cast<float>(m_window->width()) / static_cast<float>(height);
+        //fixed camera, until there is a camera component
+        const float aspect = (float)m_settings.render.renderWidth / (float)m_settings.render.renderHeight;
         glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
-        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 3.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        glm::mat4 modelMatrix = glm::rotate(glm::mat4(1.0f), (float)glfwGetTime(), glm::vec3(0.0f, 1.0f, 0.0f));
+        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 
-
-        //testing model rendering
         m_shader->setMat4("projection", projection);
         m_shader->setMat4("view", view);
-        m_shader->setMat4("model", modelMatrix);
         m_shader->setInt("texture_diffuse", 0);
 
-        model->Draw();
+        for (const auto& item : m_world.active().gameItems)
+            item->draw(glm::mat4(1.0f), *m_shader);
 
+        m_renderer->finishWindow();  // copy the finished picture onto the window
+
+        // canvas goes last, straight onto the window. Each box has its own fixed camera
+        // for now only the 3D content of top-level boxes: 2D items need a 2D shader
+        for (const auto& item : m_world.active().canvasItems) {
+            const glm::vec2 size = item->transform.size;
+            m_renderer->beginCanvasBox(item->transform.position, size);
+
+            m_shader->setMat4("projection", glm::perspective(glm::radians(45.0f), size.x / size.y, 0.1f, 100.0f));
+            m_shader->setMat4("view", glm::lookAt(glm::vec3(0.0f, 1.0f, 5.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+
+            for (const auto& component : item->components)
+                component->draw(glm::mat4(1.0f), *m_shader);
+
+            if (item->scene) {
+                for (const auto& child : item->scene->gameItems)
+                    child->draw(glm::mat4(1.0f), *m_shader);
+            }
+        }
 
         m_window->swapBuffers();     // show it
         m_window->pollEvents();      // answer the OS, handle X and resize
@@ -136,6 +208,8 @@ public:
     void shutdown() {
         //clears and resets everthing, shaders, scenes, objects, camera and shutsdown jobs
         //unload scenes from memory, for now simply turn it off
+        m_world.live.reset();   // the world goes first: its components point to the model
+        m_world.root.reset();
         model.reset(); //model cleanup
         m_shader.reset();
         if (!m_window) return;
@@ -145,6 +219,10 @@ private:
 // ----------------- variables
     inline static Engine* s_instance = nullptr; //engine instance
     EngineSettings m_settings;
+
+    //window resolution
+    int m_viewWidth  = 0;
+    int m_viewHeight = 0;
 
     std::uint64_t m_frameNo = 0;    //used for debugging
     float m_deltaTime      = 0.0f;
@@ -159,6 +237,8 @@ private:
     //testing shader and models
     std::unique_ptr<IShader>      m_shader;
     std::unique_ptr<IModel>      model;
+
+    World m_world;   // after the model, so it's also destroyed before it
 
 // ------------- factory creator functions
 

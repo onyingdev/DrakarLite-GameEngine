@@ -6,6 +6,7 @@
 #include <string>    // std::string
 #include <vector>
 #include <stdexcept>
+#include <cmath>     // std::sin
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -19,6 +20,12 @@
 #include "Render/Assets/GLTFLoader.h"
 #include "Render/GL/GLmodel.h"
 #include "Render/GL/GLShader.h"
+
+//gameobject testing
+#include "Core/Scene/World.h"
+#include "Components/MeshComponent.h"
+#include "Components/SpinComponent.h"
+#include "Components/HealthComponent.h"
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
@@ -182,6 +189,53 @@ int main() {
 
 
 
+    // ---------------- scene test: one car scene (the recipe), placed three times
+    auto car = std::make_shared<Scene>();
+    car->name = "car";
+
+    auto body = std::make_unique<GameItem>();
+    body->name = "body";
+    body->addComponent<MeshComponent>()->model = model.get();
+    body->addComponent<SpinComponent>();
+    body->addComponent<HealthComponent>();
+    car->gameItems.push_back(std::move(body));
+
+    World world;
+    world.root = std::make_shared<Scene>();
+    world.root->name = "root";
+
+    auto carA = std::make_unique<GameItem>();
+    carA->name = "carA";
+    carA->transform.position.x = -2.0f;
+    carA->scene = car;
+    world.root->gameItems.push_back(std::move(carA));
+
+    auto carB = std::make_unique<GameItem>();
+    carB->name = "carB";
+    carB->transform.position.x = 2.0f;
+    carB->scene = car;
+    world.root->gameItems.push_back(std::move(carB));
+
+    // the same car again, this time in a box on the window
+    auto carBox = std::make_unique<CanvasItem>();
+    carBox->name = "carBox";
+    carBox->transform.position = glm::vec2(0.53f, 0.53f);
+    carBox->transform.size = glm::vec2(200.0f);
+    carBox->scene = car;
+    world.root->canvasItems.push_back(std::move(carBox));
+
+    // a canvas item with a 3D component directly on it, no scene needed
+    auto meshBox = std::make_unique<CanvasItem>();
+    meshBox->name = "meshBox";
+    meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
+    meshBox->transform.size = glm::vec2(150.0f);
+    meshBox->addComponent<MeshComponent>()->model = model.get();
+    world.root->canvasItems.push_back(std::move(meshBox));
+
+    std::cout << "SPACE = play / stop\n";
+    bool  spaceWasDown = false;
+    float lastTime     = (float)glfwGetTime();
+
     while(!glfwWindowShouldClose(window))
     {
         processInput(window);
@@ -189,19 +243,87 @@ int main() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         shader->use();
 
-        //spinning
         glm::mat4 projection = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 100.0f);
-        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 3.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        glm::mat4 modelMatrix = glm::rotate(glm::mat4(1.0f), (float)glfwGetTime(), glm::vec3(0.0f, 1.0f, 0.0f));
+        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 
+        float time = (float)glfwGetTime();
+        float dt   = time - lastTime;
+        lastTime   = time;
 
-        //TODO: put all these onto a mesh component
+        bool spaceDown = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+        if (spaceDown && !spaceWasDown) {   // only on the frame it goes down
+            if (world.live) {
+                world.stop();
+            } else {
+                world.play();
+
+                // damage carA only: carB and the recipe must stay at 100
+                auto* healthA = world.live->gameItems[0]->scene->gameItems[0]->getComponent<HealthComponent>();
+                auto* healthB = world.live->gameItems[1]->scene->gameItems[0]->getComponent<HealthComponent>();
+                auto* recipe  = car->gameItems[0]->getComponent<HealthComponent>();
+                healthA->health -= 25.0f;
+                std::cout << "carA " << healthA->health << ", carB " << healthB->health
+                          << ", recipe " << recipe->health << "\n";
+            }
+        }
+        spaceWasDown = spaceDown;
+
+        if (world.live) {
+            world.live->update(dt);   // every car spins, through its own SpinComponent
+            world.live->gameItems[0]->transform.position.y = std::sin(time);   // only carA bobs
+        }
+
+        Scene& scene = world.active();
+
         shader->setMat4("projection", projection);
         shader->setMat4("view", view);
-        shader->setMat4("model", modelMatrix);
         shader->setInt("texture_diffuse", 0);
 
-        model->Draw();
+        for (const auto& item : scene.gameItems)
+            item->draw(glm::mat4(1.0f), *shader);
+
+        // canvas goes last, on top of the world. Each box is a small window with its own camera
+        // for now only the 3D items of top-level boxes: 2D items need a 2D shader
+        int windowWidth, windowHeight;
+        glfwGetFramebufferSize(window, &windowWidth, &windowHeight);
+
+        for (const auto& item : scene.canvasItems) {
+            int w = (int)item->transform.size.x;
+            int h = (int)item->transform.size.y;
+            int x = (int)(item->transform.position.x * windowWidth);
+            int y = windowHeight - (int)(item->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
+
+            // clear only this box, so the world can't cover it
+            //this clears a section of the screen
+            //glViewport(x, y, w, h);
+            // glScissor(x, y, w, h);
+            // glEnable(GL_SCISSOR_TEST);
+            // glClearColor(0.1f, 0.1f, 0.1f, 1.0f); 
+            // glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            // glDisable(GL_SCISSOR_TEST);
+
+            // clear only this box's depth, so the world can't cover it
+            glViewport(x, y, w, h);
+            glScissor(x, y, w, h);
+            glEnable(GL_SCISSOR_TEST);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_SCISSOR_TEST);
+
+            shader->setMat4("projection", glm::perspective(glm::radians(45.0f), (float)w / h, 0.1f, 100.0f));
+            shader->setMat4("view", glm::lookAt(glm::vec3(0.0f, 1.0f, 5.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+
+            for (const auto& component : item->components)
+                component->draw(glm::mat4(1.0f), *shader);
+
+            if (item->scene) {
+                for (const auto& child : item->scene->gameItems)
+                    child->draw(glm::mat4(1.0f), *shader);
+            }
+        }
+
+        // back to the full window for the next frame
+        glViewport(0, 0, windowWidth, windowHeight);
+        glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
 
         glfwSwapBuffers(window);
         glfwPollEvents();

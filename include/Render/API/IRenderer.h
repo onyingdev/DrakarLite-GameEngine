@@ -1,6 +1,7 @@
 // renderer interface, agnostic backend. Makes use of factory pattern
 #pragma once
 
+#include <glm/glm.hpp>
 #include "Render/API/RendererCreateInfo.h"
 
 //include render settings
@@ -38,5 +39,9 @@ class IRenderer {
         // flush scene
         //
         virtual void finishWindow() {}
+
+        /// Call after finishWindow. Everything drawn next goes into this box on the window, on top of the picture.
+        /// position = top-left corner, 0..1 of the picture (black bars not included). size = window pixels.
+        virtual void beginCanvasBox(const glm::vec2& position, const glm::vec2& size) = 0;
 
 };
