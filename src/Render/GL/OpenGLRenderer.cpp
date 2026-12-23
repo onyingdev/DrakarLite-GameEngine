@@ -67,15 +67,33 @@ void OpenGLRenderer::beginScene() {
 void OpenGLRenderer::finishWindow() {
     // biggest size that fits the window without stretching the picture
     float scale = std::min((float)m_width / m_renderWidth, (float)m_height / m_renderHeight);
-    int w = (int)(m_renderWidth * scale);
-    int h = (int)(m_renderHeight * scale);
-    int x = (m_width - w) / 2;
-    int y = (m_height - h) / 2;
+    m_pictureWidth  = (int)(m_renderWidth * scale);
+    m_pictureHeight = (int)(m_renderHeight * scale);
+    m_pictureX = (m_width - m_pictureWidth) / 2;
+    m_pictureY = (m_height - m_pictureHeight) / 2;
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0); // 0 = the real window
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // black bars
     glClear(GL_COLOR_BUFFER_BIT);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo);
-    glBlitFramebuffer(0, 0, m_renderWidth, m_renderHeight, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBlitFramebuffer(0, 0, m_renderWidth, m_renderHeight,
+                      m_pictureX, m_pictureY, m_pictureX + m_pictureWidth, m_pictureY + m_pictureHeight,
+                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
+}
+
+void OpenGLRenderer::beginCanvasBox(const glm::vec2& position, const glm::vec2& size) {
+    int w = (int)size.x;
+    int h = (int)size.y;
+    int x = m_pictureX + (int)(position.x * m_pictureWidth);
+    int y = m_pictureY + m_pictureHeight - (int)(position.y * m_pictureHeight) - h; // OpenGL counts y from the bottom
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); // the real window
+    glViewport(x, y, w, h);
+
+    // forget the depth of this box only, so nothing drawn earlier can cover it
+    glScissor(x, y, w, h);
+    glEnable(GL_SCISSOR_TEST);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
 }
