@@ -32,6 +32,7 @@
 
 //world, scenes, items and components
 #include "Core/Scene/World.h"
+#include "Components/CameraComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
 
@@ -80,7 +81,7 @@ public:
         m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get(), .render = m_settings.render });
         //TODO: decouple for a custom shader loader interface and models too
         m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
-        ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
+        ModelData data = gltf::Load("assets/models/911/porsche.gltf");
         model = std::make_unique<GLModel>(data);
         //Services::provide(m_window.get()); afterwards we will build the service locator
 
@@ -96,6 +97,14 @@ public:
 
         m_world.root = std::make_shared<Scene>();
         m_world.root->name = "root";
+
+        // the camera is an item like any other: move or turn the item to move the view
+        auto camera = std::make_unique<GameItem>();
+        camera->name = "camera";
+        camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
+        camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
+        camera->addComponent<CameraComponent>()->main = true;
+        m_world.root->gameItems.push_back(std::move(camera));
 
         auto carA = std::make_unique<GameItem>();
         carA->name = "carA";
@@ -126,6 +135,9 @@ public:
         m_world.root->canvasItems.push_back(std::move(meshBox));
 
         m_world.play();   // no editor yet, so the game starts right away
+
+        if (!findCamera(m_world.active()).camera)
+            std::cerr << "[Engine] the scene has no camera, its 3D items won't be drawn" << std::endl;
 
         m_lastFrame = static_cast<float>(m_window->time());   // so loading time doesn't count as the first frame
     }
@@ -169,28 +181,42 @@ public:
         m_renderer->beginScene();    // clear to the teal colour
         m_shader->use();
 
-        //fixed camera, until there is a camera component
-        const float aspect = (float)m_settings.render.renderWidth / (float)m_settings.render.renderHeight;
-        glm::mat4 projection = glm::perspective(glm::radians(45.0f), aspect, 0.1f, 100.0f);
-        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-
-        m_shader->setMat4("projection", projection);
-        m_shader->setMat4("view", view);
         m_shader->setInt("texture_diffuse", 0);
 
-        for (const auto& item : m_world.active().gameItems)
-            item->draw(glm::mat4(1.0f), *m_shader);
+        // searched every frame, so there is no stored pointer to go bad when play stops
+        const FoundCamera eye = findCamera(m_world.active());
+        if (eye.camera) {
+            const float aspect = (float)m_settings.render.renderWidth / (float)m_settings.render.renderHeight;
+            m_shader->setMat4("projection", eye.camera->projection(aspect));
+            m_shader->setMat4("view", eye.camera->view(eye.world));
+
+            for (const auto& item : m_world.active().gameItems)
+                item->draw(glm::mat4(1.0f), *m_shader);
+        }
 
         m_renderer->finishWindow();  // copy the finished picture onto the window
 
-        // canvas goes last, straight onto the window. Each box has its own fixed camera
+        // canvas goes last, straight onto the window. A box looks through the camera
+        // in its own scene. Without one it gets a default camera, a few steps back and slightly above
         // for now only the 3D content of top-level boxes: 2D items need a 2D shader
         for (const auto& item : m_world.active().canvasItems) {
             const glm::vec2 size = item->transform.size;
             m_renderer->beginCanvasBox(item->transform.position, size);
 
-            m_shader->setMat4("projection", glm::perspective(glm::radians(45.0f), size.x / size.y, 0.1f, 100.0f));
-            m_shader->setMat4("view", glm::lookAt(glm::vec3(0.0f, 1.0f, 5.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+            FoundCamera boxEye;
+            if (item->scene) boxEye = findCamera(*item->scene);
+
+            const CameraComponent defaultCamera;
+            if (!boxEye.camera) {
+                boxEye.camera = &defaultCamera;
+                Transform3D place;
+                place.position = glm::vec3(0.0f, 1.0f, 5.0f);
+                place.rotation.x = -11.3f;   // down, towards the middle
+                boxEye.world = place.matrix();
+            }
+
+            m_shader->setMat4("projection", boxEye.camera->projection(size.x / size.y));
+            m_shader->setMat4("view", boxEye.camera->view(boxEye.world));
 
             for (const auto& component : item->components)
                 component->draw(glm::mat4(1.0f), *m_shader);

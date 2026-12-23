@@ -45,12 +45,20 @@ struct GameItem : Item {
     Transform3D transform;          // built in
     std::vector<std::unique_ptr<GameItem>> children;
 
+    // the item this one is placed under: its parent, or the item that holds its nested scene. Null at the top
+    // set by makeLive, so only while playing: in the recipe a shared scene can sit under many items at once
+    GameItem* parent = nullptr;
+
+    // where this item is in the world, parents included. Its position is glm::vec3(worldMatrix()[3])
+    // needs parent, so only correct while playing
+    glm::mat4 worldMatrix() const;
+
     std::unique_ptr<GameItem> makeLive() const;   // a separate copy to play with, models stay shared
     void start();
     void update(float dt);
 
-    // draws this item, its children and its nested scene. parent = where the parent is in the world
-    void draw(const glm::mat4& parent, IShader& shader) const;
+    // draws this item, its children and its nested scene. parentWorld = where the parent is in the world
+    void draw(const glm::mat4& parentWorld, IShader& shader) const;
 };
 
 // placed on the window, but what it shows can be 3D

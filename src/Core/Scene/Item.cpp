@@ -38,7 +38,19 @@ std::unique_ptr<GameItem> GameItem::makeLive() const
     copyTo(*live);
     live->transform = transform;
     for (const auto& child : children) live->children.push_back(child->makeLive());
+
+    // the copies belong to this one placement, so they can know what they are placed under
+    for (const auto& child : live->children) child->parent = live.get();
+    if (live->scene) {
+        for (const auto& item : live->scene->gameItems) item->parent = live.get();
+    }
     return live;
+}
+
+glm::mat4 GameItem::worldMatrix() const
+{
+    if (parent) return parent->worldMatrix() * transform.matrix();
+    return transform.matrix();
 }
 
 void GameItem::start()
@@ -53,9 +65,9 @@ void GameItem::update(float dt)
     for (const auto& child : children) child->update(dt);
 }
 
-void GameItem::draw(const glm::mat4& parent, IShader& shader) const
+void GameItem::draw(const glm::mat4& parentWorld, IShader& shader) const
 {
-    glm::mat4 world = parent * transform.matrix();
+    glm::mat4 world = parentWorld * transform.matrix();
 
     for (const auto& component : components)
         component->draw(world, shader);
