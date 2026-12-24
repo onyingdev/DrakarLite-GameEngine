@@ -5,12 +5,6 @@
 GLFWMouse::GLFWMouse(GLFWwindow* w) : window(w) {
     glfwSetInputMode(window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
     glfwGetCursorPos(window, &lastX, &lastY);   // so the first frame isn't a big jump
-
-    // GLFW can't be asked for the wheel, it only tells us when it turns
-    glfwSetWindowUserPointer(window, this);
-    glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
-        static_cast<GLFWMouse*>(glfwGetWindowUserPointer(w))->wheel += (float)y;
-    });
 }
 
 void GLFWMouse::update() {

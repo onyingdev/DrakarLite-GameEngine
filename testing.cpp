@@ -252,7 +252,14 @@ int main() {
     // ---------------- input test
     InputManager input;
     input.devices.push_back(std::make_unique<GLFWKeyboard>(window));
-    input.devices.push_back(std::make_unique<GLFWMouse>(window));
+
+    // GLFWWindow passes the wheel on in the engine. There is no GLFWWindow here, so do it by hand
+    auto mouse = std::make_unique<GLFWMouse>(window);
+    glfwSetWindowUserPointer(window, mouse.get());
+    glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
+        static_cast<GLFWMouse*>(glfwGetWindowUserPointer(w))->wheel += (float)y;
+    });
+    input.devices.push_back(std::move(mouse));
 
     auto fakePad = std::make_unique<FakePad>();
     FakePad* pad = fakePad.get();   // only to plug it in and out below

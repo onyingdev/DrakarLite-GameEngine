@@ -1,6 +1,8 @@
 #include "Render/GL/GLFWWindow.h"
 
 #include <stdexcept>
+#include "Core/Services/GLFWKeyboard.h"
+#include "Core/Services/GLFWMouse.h"
 
 GLFWWindow::GLFWWindow(int width, int height, const char* title) {
     if (!glfwInit())
@@ -23,6 +25,7 @@ GLFWWindow::GLFWWindow(int width, int height, const char* title) {
 
     glfwSetWindowUserPointer(m_window, this);
     glfwSetFramebufferSizeCallback(m_window, framebufferSizeCallback);
+    glfwSetScrollCallback(m_window, scrollCallback);
 }
 
 GLFWWindow::~GLFWWindow() {
@@ -36,6 +39,16 @@ bool GLFWWindow::shouldClose() const { return glfwWindowShouldClose(m_window); }
 void GLFWWindow::requestQuit()       { glfwSetWindowShouldClose(m_window, GLFW_TRUE); }
 double GLFWWindow::time() const      { return glfwGetTime(); }
 
+std::vector<std::unique_ptr<IInputDevice>> GLFWWindow::createInputDevices() {
+    auto mouse = std::make_unique<GLFWMouse>(m_window);
+    m_mouse = mouse.get();
+
+    std::vector<std::unique_ptr<IInputDevice>> devices;
+    devices.push_back(std::make_unique<GLFWKeyboard>(m_window));
+    devices.push_back(std::move(mouse));
+    return devices;
+}
+
 GLLoaderFn GLFWWindow::glLoader() const {
     return (GLLoaderFn)glfwGetProcAddress;
 }
@@ -45,4 +58,9 @@ void GLFWWindow::framebufferSizeCallback(GLFWwindow* window, int width, int heig
     if (!self) return;
     self->m_width  = width;
     self->m_height = height;
+}
+
+void GLFWWindow::scrollCallback(GLFWwindow* window, double, double y) {
+    GLFWWindow* self = static_cast<GLFWWindow*>(glfwGetWindowUserPointer(window));
+    if (self && self->m_mouse) self->m_mouse->wheel += (float)y;
 }

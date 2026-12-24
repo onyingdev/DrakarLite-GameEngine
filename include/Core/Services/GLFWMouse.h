@@ -14,7 +14,9 @@ struct GLFWMouse : IInputDevice {
         { "MouseX", 0.0f }, { "MouseY", 0.0f }, { "MouseWheel", 0.0f },
     };
     double lastX = 0.0, lastY = 0.0;
-    float  wheel = 0.0f;   // gathered by the callback until the next update
+    // GLFW can't be asked for the wheel, it only tells the window when it turns
+    // so the window adds it here, and it waits until the next update
+    float  wheel = 0.0f;
 
     GLFWMouse(GLFWwindow* w);
 

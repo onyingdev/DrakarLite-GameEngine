@@ -20,6 +20,9 @@
 #include "Render/GL/GLFWWindow.h"
 #include "Core/Config/EngineSettings.h"
 
+//input
+#include "Core/InputManager.h"
+
 //model loading
 #include "Render/API/IModel.h"
 #include "Render/Assets/ModelData.h"
@@ -79,6 +82,19 @@ public:
         
         m_window   = createWindow(m_settings.window);
         m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get(), .render = m_settings.render });
+
+        // the window knows which devices it can read, the engine doesn't need to
+        m_input.devices = m_window->createInputDevices();
+
+        //test bindings, remove once they load from input.yaml
+        m_input.bind("System",   "Quit", { { "Escape" } });
+        m_input.bind("System",   "Play", { { "P" } });
+        m_input.bind("Gameplay", "Move", { { "W" }, {  0.0f,  1.0f } });
+        m_input.bind("Gameplay", "Move", { { "S" }, {  0.0f, -1.0f } });
+        m_input.bind("Gameplay", "Move", { { "A" }, { -1.0f,  0.0f } });
+        m_input.bind("Gameplay", "Move", { { "D" }, {  1.0f,  0.0f } });
+        m_input.bind("Gameplay", "Grow", { { "MouseWheel" } });
+
         //TODO: decouple for a custom shader loader interface and models too
         m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
         ModelData data = gltf::Load("assets/models/911/porsche.gltf");
@@ -176,7 +192,25 @@ public:
             m_renderer->onResize(m_viewWidth, m_viewHeight);
         }
 
-        if (m_world.live) m_world.live->update(m_deltaTime);
+        m_input.update(m_window->time());
+        if (m_input.pressed("Quit")) requestQuit();
+
+        if (m_input.pressed("Play")) {
+            if (m_world.live) m_world.stop();
+            else              m_world.play();
+            m_input.setGroup("Gameplay", m_world.live != nullptr);
+        }
+
+        if (m_world.live) {
+            m_world.live->update(m_deltaTime);
+
+            //test player, becomes a Script later. 2 is carB in the test scene
+            Transform3D& player = m_world.live->gameItems[2]->transform;
+            const glm::vec2 move = m_input.direction("Move");
+            player.position.x += move.x * 3.0f * m_deltaTime;
+            player.position.z -= move.y * 3.0f * m_deltaTime;   // forward is -Z
+            player.scale = glm::clamp(player.scale + m_input.direction("Grow").x * 0.1f, 0.2f, 3.0f);
+        }
 
         m_renderer->beginScene();    // clear to the teal colour
         m_shader->use();
@@ -259,6 +293,7 @@ private:
     //services
     std::unique_ptr<IWindow>         m_window;
     std::unique_ptr<IRenderer>      m_renderer;
+    InputManager                    m_input;   // after the window, its devices read from it
 
     //testing shader and models
     std::unique_ptr<IShader>      m_shader;
