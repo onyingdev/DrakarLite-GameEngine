@@ -15,8 +15,11 @@ add_subdirectory(vendor)
 
 add_library(DrakarEngine STATIC
     src/Components/CameraComponent.cpp
+    src/Core/InputManager.cpp
     src/Core/Scene/Item.cpp
     src/Core/Scene/Scene.cpp
+    src/Core/Services/GLFWKeyboard.cpp
+    src/Core/Services/GLFWMouse.cpp
     src/Render/GL/GLFWWindow.cpp
     src/Render/GL/OpenGLRenderer.cpp
     src/Render/GL/GLModel.cpp

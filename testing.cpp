@@ -7,8 +7,6 @@
 #include <vector>
 #include <stdexcept>
 #include <cmath>     // std::sin
-#include <unordered_map>
-#include <unordered_set>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -29,98 +27,16 @@
 #include "Components/SpinComponent.h"
 #include "Components/HealthComponent.h"
 
+//input testing
+#include "Core/InputManager.h"
+#include "Core/Services/GLFWKeyboard.h"
+#include "Core/Services/GLFWMouse.h"
+
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
     glViewport(0, 0, width, height);
 }
 
-
-//  input test 
-// devices (what is touched) -> InputManager (what it means) -> the game asks by action name
-
-// our own names for everything a player can touch. No library numbers here
-enum class Control {
-    // keyboard
-    W, A, S, D, P, R, Space, Escape, F1, LeftShift, LeftCtrl,
-    // mouse buttons, and how far it moved since the last frame (pixels, up and right are positive)
-    MouseLeft, MouseRight, MouseX, MouseY, MouseWheel,
-    // gamepad, named by position: South is A on Xbox and Cross on PlayStation
-    PadSouth, PadLeftX, PadLeftY
-};
-
-// ---------- devices: one struct per device and library. Only the GLFW ones know GLFW
-
-struct IInputDevice {
-    virtual ~IInputDevice() = default;
-    virtual void  update() = 0;                       // once per frame
-    virtual float value(Control control) const = 0;   // buttons 0 or 1, sticks -1..1, mouse movement in pixels. 0 = not touched, or not on this device
-    virtual bool  connected() const { return true; }
-};
-
-struct GLFWKeyboard : IInputDevice {
-    GLFWwindow* window;
-    std::unordered_map<Control, float> values;
-
-    const std::vector<std::pair<Control, int>> keys = {
-        { Control::W, GLFW_KEY_W }, { Control::A, GLFW_KEY_A }, { Control::S, GLFW_KEY_S }, { Control::D, GLFW_KEY_D },
-        { Control::P, GLFW_KEY_P }, { Control::R, GLFW_KEY_R },
-        { Control::Space, GLFW_KEY_SPACE }, { Control::Escape, GLFW_KEY_ESCAPE }, { Control::F1, GLFW_KEY_F1 },
-        { Control::LeftShift, GLFW_KEY_LEFT_SHIFT }, { Control::LeftCtrl, GLFW_KEY_LEFT_CONTROL },
-    };
-
-    GLFWKeyboard(GLFWwindow* w) : window(w) {
-        // a tap shorter than one frame still shows as down once, instead of being missed
-        glfwSetInputMode(window, GLFW_STICKY_KEYS, GLFW_TRUE);
-    }
-
-    void update() override {
-        for (const auto& [control, key] : keys)
-            values[control] = glfwGetKey(window, key) == GLFW_PRESS ? 1.0f : 0.0f;
-    }
-
-    float value(Control control) const override {
-        auto found = values.find(control);
-        return found != values.end() ? found->second : 0.0f;
-    }
-};
-
-struct GLFWMouse : IInputDevice {
-    GLFWwindow* window;
-    std::unordered_map<Control, float> values;
-    double lastX = 0.0, lastY = 0.0;
-    float  wheel = 0.0f;   // gathered by the callback until the next update
-
-    GLFWMouse(GLFWwindow* w) : window(w) {
-        glfwSetInputMode(window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
-        glfwGetCursorPos(window, &lastX, &lastY);   // so the first frame isn't a big jump
-
-        // GLFW can't be asked for the wheel, it only tells us when it turns
-        glfwSetWindowUserPointer(window, this);
-        glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
-            static_cast<GLFWMouse*>(glfwGetWindowUserPointer(w))->wheel += (float)y;
-        });
-    }
-
-    void update() override {
-        double x, y;
-        glfwGetCursorPos(window, &x, &y);
-        values[Control::MouseX] = (float)(x - lastX);
-        values[Control::MouseY] = (float)(lastY - y);   // GLFW counts y downwards
-        lastX = x;
-        lastY = y;
-
-        values[Control::MouseWheel] = wheel;
-        wheel = 0.0f;
-
-        values[Control::MouseLeft]  = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT)  == GLFW_PRESS ? 1.0f : 0.0f;
-        values[Control::MouseRight] = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS ? 1.0f : 0.0f;
-    }
-
-    float value(Control control) const override {
-        auto found = values.find(control);
-        return found != values.end() ? found->second : 0.0f;
-    }
-};
 
 // a pretend gamepad with no GLFW in it, to test that any device fits. Turns its stick in a circle while plugged in
 struct FakePad : IInputDevice {
@@ -129,120 +45,14 @@ struct FakePad : IInputDevice {
 
     void  update() override { angle += 0.02f; }
     bool  connected() const override { return plugged; }
-    float value(Control control) const override {
-        if (control == Control::PadLeftX) return std::cos(angle);
-        if (control == Control::PadLeftY) return std::sin(angle);
+    float value(const std::string& control) const override {
+        if (control == "PadLeftX") return std::cos(angle);
+        if (control == "PadLeftY") return std::sin(angle);
         return 0.0f;
     }
-};
-
-// ---------- actions
-
-struct InputBinding {
-    std::vector<Control> controls;          // all needed together, usually just one. The last one gives the value
-    glm::vec2 direction{1.0f, 0.0f};        // which way it pushes the action
-};
-
-struct InputAction {
-    std::string group;                      // can be switched on and off together
-    std::vector<InputBinding> bindings;     // any of them works
-    glm::vec2 value{0.0f};
-    bool   down      = false;
-    bool   wasDown   = false;               // last frame
-    double pressTime = -1000.0;             // when it last went down, for consume
-};
-
-struct InputManager {
-    std::vector<std::unique_ptr<IInputDevice>> devices;
-    std::unordered_map<std::string, InputAction> actions;
-    std::unordered_set<std::string> groupsOff;
-    std::unordered_set<std::string> warned;   // unknown names already reported
-    double now = 0.0;
-    double bufferTime = 0.15;                 // seconds a press waits for consume
-
-    // an action has one group: give the same thing in another group its own name
-    void bind(const std::string& group, const std::string& name, const InputBinding& binding) {
-        actions[name].group = group;
-        actions[name].bindings.push_back(binding);
-    }
-
-    void setGroup(const std::string& group, bool on) {
-        if (on) groupsOff.erase(group);
-        else    groupsOff.insert(group);
-    }
-
-    // once per frame, after the window has polled its events
-    void update(double time) {
-        now = time;
-        for (const auto& device : devices) device->update();
-
-        for (auto& [name, action] : actions) {
-            glm::vec2 push{0.0f};       // keys and sticks
-            glm::vec2 distance{0.0f};   // mouse movement
-
-            for (const InputBinding& binding : action.bindings) {
-                float value = 0.0f;
-                for (Control control : binding.controls) {
-                    value = strongest(control);
-                    if (value == 0.0f) break;   // one is missing, so the whole binding is
-                }
-
-                const Control last = binding.controls.back();
-                if (last == Control::MouseX || last == Control::MouseY || last == Control::MouseWheel)
-                    distance += value * binding.direction;
-                else
-                    push += value * binding.direction;
-            }
-
-            // W + D together must not be faster than W alone
-            if (glm::length(push) > 1.0f) push = glm::normalize(push);
-
-            action.value   = push + distance;
-            action.wasDown = action.down;
-            action.down    = glm::length(action.value) > 0.5f;   // a stick counts as pressed from half way
-
-            if (action.down && !action.wasDown && !groupsOff.count(action.group))
-                action.pressTime = now;
-        }
-    }
-
-    // ----- what the game asks
-
-    bool held(const std::string& name)     { InputAction* a = find(name); return a && a->down; }
-    bool pressed(const std::string& name)  { InputAction* a = find(name); return a && a->down && !a->wasDown; }
-    bool released(const std::string& name) { InputAction* a = find(name); return a && !a->down && a->wasDown; }
-
-    glm::vec2 direction(const std::string& name) { InputAction* a = find(name); return a ? a->value : glm::vec2(0.0f); }
-
-    // true once per press, also a moment after it. So a jump pressed just before landing still counts
-    bool consume(const std::string& name) {
-        InputAction* a = find(name);
-        if (!a || now - a->pressTime > bufferTime) return false;
-        a->pressTime = -1000.0;
-        return true;
-    }
-
-    // ----- inside
-
-    // the device pushing this control the hardest wins, unplugged ones don't count
-    float strongest(Control control) const {
-        float best = 0.0f;
-        for (const auto& device : devices) {
-            if (!device->connected()) continue;
-            const float value = device->value(control);
-            if (std::abs(value) > std::abs(best)) best = value;
-        }
-        return best;
-    }
-
-    // null when the action doesn't exist or its group is off
-    InputAction* find(const std::string& name) {
-        auto found = actions.find(name);
-        if (found == actions.end()) {
-            if (warned.insert(name).second) std::cerr << "[Input] no action called \"" << name << "\"\n";
-            return nullptr;
-        }
-        return groupsOff.count(found->second.group) ? nullptr : &found->second;
+    // named by position: South is A on Xbox and Cross on PlayStation
+    bool has(const std::string& control) const override {
+        return control == "PadLeftX" || control == "PadLeftY" || control == "PadSouth";
     }
 };
 
@@ -448,23 +258,23 @@ int main() {
     FakePad* pad = fakePad.get();   // only to plug it in and out below
     input.devices.push_back(std::move(fakePad));
 
-    input.bind("System", "Quit",      { { Control::Escape } });
-    input.bind("System", "Play",      { { Control::P } });
-    input.bind("System", "PlugPad",   { { Control::F1 } });
+    input.bind("System", "Quit",      { { "Escape" } });
+    input.bind("System", "Play",      { { "P" } });
+    input.bind("System", "PlugPad",   { { "F1" } });
 
-    input.bind("Gameplay", "Move",    { { Control::W }, {  0.0f,  1.0f } });
-    input.bind("Gameplay", "Move",    { { Control::S }, {  0.0f, -1.0f } });
-    input.bind("Gameplay", "Move",    { { Control::A }, { -1.0f,  0.0f } });
-    input.bind("Gameplay", "Move",    { { Control::D }, {  1.0f,  0.0f } });
-    input.bind("Gameplay", "Move",    { { Control::PadLeftX }, { 1.0f, 0.0f } });
-    input.bind("Gameplay", "Move",    { { Control::PadLeftY }, { 0.0f, 1.0f } });
-    input.bind("Gameplay", "Sprint",  { { Control::LeftShift } });
-    input.bind("Gameplay", "Jump",    { { Control::Space } });
-    input.bind("Gameplay", "Jump",    { { Control::PadSouth } });
-    input.bind("Gameplay", "Turn",    { { Control::MouseRight, Control::MouseX }, { 1.0f, 0.0f } });   // drag
-    input.bind("Gameplay", "Turn",    { { Control::MouseRight, Control::MouseY }, { 0.0f, 1.0f } });
-    input.bind("Gameplay", "Grow",    { { Control::MouseWheel } });
-    input.bind("Gameplay", "Reset",   { { Control::LeftCtrl, Control::R } });
+    input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
+    input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
+    input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
+    input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
+    input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
+    input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
+    input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
+    input.bind("Gameplay", "Jump",    { { "Space" } });
+    input.bind("Gameplay", "Jump",    { { "PadSouth" } });
+    input.bind("Gameplay", "Turn",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    input.bind("Gameplay", "Turn",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+    input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
+    input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
     input.setGroup("Gameplay", false);   // on while playing
 
     std::cout << "P = play / stop, ESC = quit. While playing, the right cube:\n"
