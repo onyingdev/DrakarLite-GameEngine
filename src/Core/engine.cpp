@@ -29,8 +29,8 @@
 #include "Components/SpinComponent.h"
 
 //scripts
-#include "Core/Assets/Scripts/MouseTurn.h"
 #include "Core/Assets/Scripts/PlayControls.h"
+#include "Core/Assets/Scripts/ViewportCamera.h"
 #include "scripts/FollowScript.h"     // game scripts, only for the test scene
 #include "scripts/PlayerScript.h"
 
@@ -57,12 +57,19 @@ void Engine::init() {
     m_input.devices = m_window->createInputDevices();
 
     //test bindings, remove once they load from input.yaml
-    m_input.alwaysOn = { "System", "Tools" };   // the other groups answer only while open and on top
+    m_input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
     m_input.bind("System",   "Quit", { { "Escape" } });
     m_input.bind("System",   "Play", { { "P" } });
     m_input.bind("System",   "Pause", { { "O" } });
-    m_input.bind("Tools",    "Turn", { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    m_input.bind("Tools",    "Turn", { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+
+    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
+    m_input.bind("Viewport", "Look", { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    m_input.bind("Viewport", "Look", { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+    m_input.bind("Viewport", "Fly",  { { "W" }, {  0.0f,  1.0f } });
+    m_input.bind("Viewport", "Fly",  { { "S" }, {  0.0f, -1.0f } });
+    m_input.bind("Viewport", "Fly",  { { "A" }, { -1.0f,  0.0f } });
+    m_input.bind("Viewport", "Fly",  { { "D" }, {  1.0f,  0.0f } });
+    m_input.bind("Viewport", "FlyFast", { { "LeftShift" } });
 
     m_input.bind("Gameplay", "Move", { { "W" }, {  0.0f,  1.0f } });
     m_input.bind("Gameplay", "Move", { { "S" }, {  0.0f, -1.0f } });
@@ -134,14 +141,18 @@ void Engine::init() {
     playControls->name = "playControls";
     playControls->addComponent<PlayControls>();
 
-    auto mouseTurn = std::make_unique<GameItem>();
-    mouseTurn->name = "mouseTurn";
-    mouseTurn->addComponent<MouseTurn>()->target = "carB";
+    // the editor's camera, used while stopped. Starts at the same place as the game's
+    auto viewport = std::make_unique<GameItem>();
+    viewport->name = "viewport";
+    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
+    viewport->transform.rotation.x = -5.7f;
+    viewport->addComponent<CameraComponent>();
+    viewport->addComponent<ViewportCamera>();
 
     m_world.tools = std::make_shared<Scene>();
     m_world.tools->name = "tools";
     m_world.tools->gameItems.push_back(std::move(playControls));
-    m_world.tools->gameItems.push_back(std::move(mouseTurn));
+    m_world.tools->gameItems.push_back(std::move(viewport));
     m_world.tools->start();
 
     m_world.play();   // no editor yet, so the game starts right away
@@ -185,7 +196,8 @@ void Engine::frame() {
     m_shader->setInt("texture_diffuse", 0);
 
     // searched every frame, so there is no stored pointer to go bad when play stops
-    const FoundCamera eye = findCamera(m_world.active());
+    // playing: the game's camera. Stopped: the editor's
+    const FoundCamera eye = findCamera(m_world.live ? *m_world.live : *m_world.tools);
     if (eye.camera) {
         const float aspect = (float)m_settings.render.renderWidth / (float)m_settings.render.renderHeight;
         m_shader->setMat4("projection", eye.camera->projection(aspect));

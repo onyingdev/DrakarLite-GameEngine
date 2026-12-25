@@ -23,6 +23,7 @@
 
 //gameobject testing
 #include "Core/Scene/World.h"
+#include "Components/CameraComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
 #include "Components/HealthComponent.h"
@@ -33,8 +34,8 @@
 
 //script testing
 #include "Core/engine.h"
-#include "Core/Assets/Scripts/MouseTurn.h"
 #include "Core/Assets/Scripts/PlayControls.h"
+#include "Core/Assets/Scripts/ViewportCamera.h"
 #include "scripts/FollowScript.h"
 #include "scripts/PlayerScript.h"
 
@@ -231,6 +232,14 @@ int main() {
     world.root = std::make_shared<Scene>();
     world.root->name = "root";
 
+    // the game's camera, used while playing
+    auto camera = std::make_unique<GameItem>();
+    camera->name = "camera";
+    camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
+    camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
+    camera->addComponent<CameraComponent>()->main = true;
+    world.root->gameItems.push_back(std::move(camera));
+
     auto carA = std::make_unique<GameItem>();
     carA->name = "carA";
     carA->transform.position.x = -2.0f;
@@ -266,14 +275,18 @@ int main() {
     playControls->name = "playControls";
     playControls->addComponent<PlayControls>();
 
-    auto mouseTurn = std::make_unique<GameItem>();
-    mouseTurn->name = "mouseTurn";
-    mouseTurn->addComponent<MouseTurn>()->target = "carB";
+    // the editor's camera, used while stopped. Starts at the same place as the game's
+    auto viewport = std::make_unique<GameItem>();
+    viewport->name = "viewport";
+    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
+    viewport->transform.rotation.x = -5.7f;
+    viewport->addComponent<CameraComponent>();
+    viewport->addComponent<ViewportCamera>();
 
     world.tools = std::make_shared<Scene>();
     world.tools->name = "tools";
     world.tools->gameItems.push_back(std::move(playControls));
-    world.tools->gameItems.push_back(std::move(mouseTurn));
+    world.tools->gameItems.push_back(std::move(viewport));
     world.tools->start();
 
     // ---------------- input test
@@ -291,15 +304,20 @@ int main() {
     FakePad* pad = fakePad.get();   // only to plug it in and out below
     input.devices.push_back(std::move(fakePad));
 
-    input.alwaysOn = { "System", "Tools" };   // the other groups answer only while open and on top
+    input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
     input.bind("System", "Quit",      { { "Escape" } });
     input.bind("System", "Play",      { { "P" } });
     input.bind("System", "Pause",     { { "O" } });
     input.bind("System", "PlugPad",   { { "F1" } });
 
-    // its own group, because "Gameplay" only answers while playing
-    input.bind("Tools", "Turn",       { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    input.bind("Tools", "Turn",       { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
+    input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+    input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
+    input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
+    input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
+    input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
+    input.bind("Viewport", "FlyFast", { { "LeftShift" } });
 
     input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
     input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
@@ -317,7 +335,7 @@ int main() {
               << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
               << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
               << "The left cube follows the right one and jumps along\n"
-              << "Right mouse drag = turn the right cube, also while stopped\n";
+              << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
 
     float lastTime  = (float)glfwGetTime();
 
@@ -332,9 +350,6 @@ int main() {
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         shader->use();
-
-        glm::mat4 projection = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 100.0f);
-        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 
         float time = (float)glfwGetTime();
         float dt   = time - lastTime;
@@ -359,8 +374,10 @@ int main() {
 
         Scene& scene = world.active();
 
-        shader->setMat4("projection", projection);
-        shader->setMat4("view", view);
+        // playing: the game's camera. Stopped: the editor's
+        const FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
+        shader->setMat4("projection", eye.camera->projection(800.0f / 600.0f));
+        shader->setMat4("view", eye.camera->view(eye.world));
         shader->setInt("texture_diffuse", 0);
 
         for (const auto& item : scene.gameItems)

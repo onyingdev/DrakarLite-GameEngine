@@ -6,8 +6,8 @@ Also serves as an engine review.
 
 Features (planned same as Drakar Engine):
 - Modular engine core OK
-- Game Components
-- Scenes
+- Game Components OK
+- Scenes OK
 - Forward and Deferred Rendering
 - Clustered shading
 - Modular Graphics API layer OK
