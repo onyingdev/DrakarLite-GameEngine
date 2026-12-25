@@ -7,6 +7,7 @@
 struct World {
     std::shared_ptr<Scene> root;   // the recipe: what the file holds. Playing never changes it
     std::shared_ptr<Scene> live;   // the cake: made from root when play starts, empty when stopped
+    std::shared_ptr<Scene> tools;  // engine scripts: never copied, always running, never drawn
 
     void play() {
         live = root->makeLive();
@@ -14,6 +15,11 @@ struct World {
     }
 
     void stop() { live.reset(); }
+
+    void update(float dt) {
+        if (tools) tools->update(dt);   // first, so it can start or stop the game safely
+        if (live)  live->update(dt);
+    }
 
     // what to draw right now
     Scene& active() { return live ? *live : *root; }

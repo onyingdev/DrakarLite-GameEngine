@@ -28,6 +28,7 @@ add_library(DrakarEngine STATIC
     src/Render/Assets/GLTFLoader.cpp
 )
 target_include_directories(DrakarEngine PUBLIC include)
+target_include_directories(DrakarEngine PUBLIC assets)   # game scripts: "scripts/PlayerScript.h"
 target_link_libraries(DrakarEngine PUBLIC glad glfw glm)
 target_link_libraries(DrakarEngine PRIVATE tinygltf)
 target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)

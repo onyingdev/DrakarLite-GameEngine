@@ -28,6 +28,12 @@
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
 
+//scripts
+#include "Core/Assets/Scripts/MouseTurn.h"
+#include "Core/Assets/Scripts/PlayControls.h"
+#include "scripts/FollowScript.h"     // game scripts, only for the test scene
+#include "scripts/PlayerScript.h"
+
 // kept here and not in the header, so there is only ever one
 static Engine* s_instance = nullptr;
 
@@ -53,11 +59,17 @@ void Engine::init() {
     //test bindings, remove once they load from input.yaml
     m_input.bind("System",   "Quit", { { "Escape" } });
     m_input.bind("System",   "Play", { { "P" } });
+    m_input.bind("Tools",    "Turn", { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    m_input.bind("Tools",    "Turn", { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+
     m_input.bind("Gameplay", "Move", { { "W" }, {  0.0f,  1.0f } });
     m_input.bind("Gameplay", "Move", { { "S" }, {  0.0f, -1.0f } });
     m_input.bind("Gameplay", "Move", { { "A" }, { -1.0f,  0.0f } });
     m_input.bind("Gameplay", "Move", { { "D" }, {  1.0f,  0.0f } });
-    m_input.bind("Gameplay", "Grow", { { "MouseWheel" } });
+    m_input.bind("Gameplay", "Sprint", { { "LeftShift" } });
+    m_input.bind("Gameplay", "Jump",   { { "Space" } });
+    m_input.bind("Gameplay", "Grow",   { { "MouseWheel" } });
+    m_input.bind("Gameplay", "Reset",  { { "LeftCtrl", "R" } });
 
     //TODO: decouple for a custom shader loader interface and models too
     m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
@@ -89,12 +101,14 @@ void Engine::init() {
     carA->name = "carA";
     carA->transform.position.x = -2.0f;
     carA->scene = car;
+    carA->addComponent<FollowScript>()->target = "carB";
     m_world.root->gameItems.push_back(std::move(carA));
 
     auto carB = std::make_unique<GameItem>();
     carB->name = "carB";
     carB->transform.position.x = 2.0f;
     carB->scene = car;
+    carB->addComponent<PlayerScript>();
     m_world.root->gameItems.push_back(std::move(carB));
 
     // the same car in a box on the window
@@ -112,6 +126,21 @@ void Engine::init() {
     meshBox->transform.size = glm::vec2(150.0f);
     meshBox->addComponent<MeshComponent>()->model = model.get();
     m_world.root->canvasItems.push_back(std::move(meshBox));
+
+    // the engine scripts sit on items too, in their own scene
+    auto playControls = std::make_unique<GameItem>();
+    playControls->name = "playControls";
+    playControls->addComponent<PlayControls>();
+
+    auto mouseTurn = std::make_unique<GameItem>();
+    mouseTurn->name = "mouseTurn";
+    mouseTurn->addComponent<MouseTurn>()->target = "carB";
+
+    m_world.tools = std::make_shared<Scene>();
+    m_world.tools->name = "tools";
+    m_world.tools->gameItems.push_back(std::move(playControls));
+    m_world.tools->gameItems.push_back(std::move(mouseTurn));
+    m_world.tools->start();
 
     m_world.play();   // no editor yet, so the game starts right away
 
@@ -142,22 +171,7 @@ void Engine::frame() {
     m_input.update(m_window->time());
     if (m_input.pressed("Quit")) requestQuit();
 
-    if (m_input.pressed("Play")) {
-        if (m_world.live) m_world.stop();
-        else              m_world.play();
-        m_input.setGroup("Gameplay", m_world.live != nullptr);
-    }
-
-    if (m_world.live) {
-        m_world.live->update(m_deltaTime);
-
-        //test player, becomes a Script later. 2 is carB in the test scene
-        Transform3D& player = m_world.live->gameItems[2]->transform;
-        const glm::vec2 move = m_input.direction("Move");
-        player.position.x += move.x * 3.0f * m_deltaTime;
-        player.position.z -= move.y * 3.0f * m_deltaTime;   // forward is -Z
-        player.scale = glm::clamp(player.scale + m_input.direction("Grow").x * 0.1f, 0.2f, 3.0f);
-    }
+    m_world.update(m_deltaTime);
 
     m_renderer->beginScene();    // clear to the teal colour
     m_shader->use();
@@ -217,6 +231,7 @@ void Engine::shutdown() {
     //unload scenes from memory, for now simply turn it off
     m_world.live.reset();   // the world goes first: its components point to the model
     m_world.root.reset();
+    m_world.tools.reset();
     model.reset(); //model cleanup
     m_shader.reset();
     if (!m_window) return;

@@ -28,9 +28,15 @@
 #include "Components/HealthComponent.h"
 
 //input testing
-#include "Core/InputManager.h"
 #include "Core/Services/GLFWKeyboard.h"
 #include "Core/Services/GLFWMouse.h"
+
+//script testing
+#include "Core/engine.h"
+#include "Core/Assets/Scripts/MouseTurn.h"
+#include "Core/Assets/Scripts/PlayControls.h"
+#include "scripts/FollowScript.h"
+#include "scripts/PlayerScript.h"
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
@@ -206,6 +212,11 @@ int main() {
 
 
 
+    // scripts reach the input and the world through the engine. init() isn't called, so it opens no window
+    Engine engine;
+    World& world = engine.world();
+    InputManager& input = engine.input();
+
     // ---------------- scene test: one car scene (the recipe), placed three times
     auto car = std::make_shared<Scene>();
     car->name = "car";
@@ -217,7 +228,6 @@ int main() {
     body->addComponent<HealthComponent>();
     car->gameItems.push_back(std::move(body));
 
-    World world;
     world.root = std::make_shared<Scene>();
     world.root->name = "root";
 
@@ -225,12 +235,14 @@ int main() {
     carA->name = "carA";
     carA->transform.position.x = -2.0f;
     carA->scene = car;
+    carA->addComponent<FollowScript>()->target = "carB";
     world.root->gameItems.push_back(std::move(carA));
 
     auto carB = std::make_unique<GameItem>();
     carB->name = "carB";
     carB->transform.position.x = 2.0f;
     carB->scene = car;
+    carB->addComponent<PlayerScript>();
     world.root->gameItems.push_back(std::move(carB));
 
     // the same car again, this time in a box on the window
@@ -249,8 +261,22 @@ int main() {
     meshBox->addComponent<MeshComponent>()->model = model.get();
     world.root->canvasItems.push_back(std::move(meshBox));
 
+    // the engine scripts sit on items too, in their own scene
+    auto playControls = std::make_unique<GameItem>();
+    playControls->name = "playControls";
+    playControls->addComponent<PlayControls>();
+
+    auto mouseTurn = std::make_unique<GameItem>();
+    mouseTurn->name = "mouseTurn";
+    mouseTurn->addComponent<MouseTurn>()->target = "carB";
+
+    world.tools = std::make_shared<Scene>();
+    world.tools->name = "tools";
+    world.tools->gameItems.push_back(std::move(playControls));
+    world.tools->gameItems.push_back(std::move(mouseTurn));
+    world.tools->start();
+
     // ---------------- input test
-    InputManager input;
     input.devices.push_back(std::make_unique<GLFWKeyboard>(window));
 
     // GLFWWindow passes the wheel on in the engine. There is no GLFWWindow here, so do it by hand
@@ -269,6 +295,10 @@ int main() {
     input.bind("System", "Play",      { { "P" } });
     input.bind("System", "PlugPad",   { { "F1" } });
 
+    // its own group, because "Gameplay" is off while stopped
+    input.bind("Tools", "Turn",       { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    input.bind("Tools", "Turn",       { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+
     input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
     input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
     input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
@@ -278,18 +308,16 @@ int main() {
     input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
     input.bind("Gameplay", "Jump",    { { "Space" } });
     input.bind("Gameplay", "Jump",    { { "PadSouth" } });
-    input.bind("Gameplay", "Turn",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    input.bind("Gameplay", "Turn",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
     input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
     input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
     input.setGroup("Gameplay", false);   // on while playing
 
     std::cout << "P = play / stop, ESC = quit. While playing, the right cube:\n"
-              << "WASD = move, SHIFT = faster, SPACE = jump, right mouse drag = turn, wheel = size,\n"
-              << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n";
+              << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
+              << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
+              << "The left cube follows the right one and jumps along\n"
+              << "Right mouse drag = turn the right cube, also while stopped\n";
 
-    float jumpSpeed = 0.0f;
-    float jumpHeight = 0.0f;
     float lastTime  = (float)glfwGetTime();
 
     while(!glfwWindowShouldClose(window))
@@ -312,57 +340,16 @@ int main() {
             std::cout << "pretend gamepad " << (pad->plugged ? "plugged in" : "unplugged") << "\n";
         }
 
-        if (input.pressed("Play")) {
-            if (world.live) {
-                world.stop();
-            } else {
-                world.play();
+        world.update(dt);   // the scripts do the rest
 
-                // damage carA only: carB and the recipe must stay at 100
-                auto* healthA = world.live->gameItems[0]->scene->gameItems[0]->getComponent<HealthComponent>();
-                auto* healthB = world.live->gameItems[1]->scene->gameItems[0]->getComponent<HealthComponent>();
-                auto* recipe  = car->gameItems[0]->getComponent<HealthComponent>();
-                healthA->health -= 25.0f;
-                std::cout << "carA " << healthA->health << ", carB " << healthB->health
-                          << ", recipe " << recipe->health << "\n";
-
-                jumpSpeed  = 0.0f;
-                jumpHeight = 0.0f;
-            }
-            input.setGroup("Gameplay", world.live != nullptr);
-        }
-
-        if (world.live) {
-            world.live->update(dt);   // every car spins, through its own SpinComponent
-            world.live->gameItems[0]->transform.position.y = std::sin(time);   // only carA bobs
-
-            // carB is the player. This block becomes a Script later
-            Transform3D& player = world.live->gameItems[1]->transform;
-
-            player.position.y -= jumpHeight;   // walk on the ground, the jump is added back below
-
-            const float speed = input.held("Sprint") ? 6.0f : 3.0f;
-            const glm::vec2 move = input.direction("Move");
-            player.position.x += move.x * speed * dt;
-            player.position.z -= move.y * speed * dt;   // forward is -Z
-
-            // no dt here: the mouse already gives a distance, not a speed
-            const glm::vec2 turn = input.direction("Turn");
-            player.rotation.y += turn.x * 0.5f;
-            player.rotation.x -= turn.y * 0.5f;
-            player.scale = glm::clamp(player.scale + input.direction("Grow").x * 0.1f, 0.2f, 3.0f);
-
-            if (input.pressed("Reset")) player = Transform3D{ .position = glm::vec3(2.0f, 0.0f, 0.0f) };
-
-            // on the ground: a press from just before landing still counts
-            if (jumpHeight <= 0.0f && input.consume("Jump")) jumpSpeed = 5.0f;
-            jumpSpeed  -= 12.0f * dt;   // gravity
-            jumpHeight += jumpSpeed * dt;
-            if (jumpHeight <= 0.0f) {
-                jumpHeight = 0.0f;
-                jumpSpeed  = 0.0f;
-            }
-            player.position.y += jumpHeight;
+        // on play, damage carA only: carB and the recipe must stay at 100
+        if (input.pressed("Play") && world.live) {
+            auto* healthA = world.live->find("carA")->scene->find("body")->getComponent<HealthComponent>();
+            auto* healthB = world.live->find("carB")->scene->find("body")->getComponent<HealthComponent>();
+            auto* recipe  = car->find("body")->getComponent<HealthComponent>();
+            healthA->health -= 25.0f;
+            std::cout << "carA " << healthA->health << ", carB " << healthB->health
+                      << ", recipe " << recipe->health << "\n";
         }
 
         Scene& scene = world.active();
