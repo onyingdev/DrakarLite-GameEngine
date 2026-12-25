@@ -1,5 +1,9 @@
 #pragma once
 
+#include <memory>
+#include <vector>
+#include "Core/Services/IInputDevice.h"
+
 using GLLoaderFn = void* (*)(const char* name);
 
 //this is an architectural change. previous version (original engine) used an 
@@ -21,6 +25,9 @@ class IWindow {
         virtual int height() const = 0;
         
         virtual double time() const = 0;
+
+        // the devices this window can read, ready for the InputManager. Call it once
+        virtual std::vector<std::unique_ptr<IInputDevice>> createInputDevices() = 0;
 
         virtual GLLoaderFn glLoader() const { return nullptr; }
 };

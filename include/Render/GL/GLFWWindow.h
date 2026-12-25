@@ -3,6 +3,8 @@
 #include <GLFW/glfw3.h>
 #include "Render/API/IWindow.h"
 
+struct GLFWMouse;
+
 class GLFWWindow : public IWindow {
     public:
         GLFWWindow(int width, int height, const char* title);
@@ -20,13 +22,16 @@ class GLFWWindow : public IWindow {
         int height() const override { return m_height; }
 
         double time() const override;
+        std::vector<std::unique_ptr<IInputDevice>> createInputDevices() override;
         GLLoaderFn glLoader() const override;
 
     private:
-        // GLFW calls plain functions, so this is static; it finds the object through the user pointer
+        // GLFW calls plain functions, so these are static; they find the object through the user pointer
         static void framebufferSizeCallback(GLFWwindow* window, int width, int height);
+        static void scrollCallback(GLFWwindow* window, double x, double y);
 
         GLFWwindow* m_window = nullptr;
+        GLFWMouse*  m_mouse  = nullptr;   // owned by the InputManager, only used to pass the wheel on
         int m_width  = 0;
         int m_height = 0;
 };

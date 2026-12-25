@@ -4,6 +4,7 @@
 #include <iostream>
 #include <cctype>
 //#include <nlohmann/json.hpp>
+#include "Render/API/RendererCreateInfo.h"   // RenderBackend
 #include "Render/API/RenderSettings.h"
 
 /// Graphics backend. Drives both the renderer factory and the window creation pat

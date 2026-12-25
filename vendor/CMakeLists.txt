@@ -3,10 +3,15 @@ set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
 set(GLFW_INSTALL        OFF CACHE BOOL "" FORCE)
+# shared (.dll / .so), so the engine and the programs use one copy. GLFW remembers its windows, two copies wouldn't know each other's
+set(GLFW_LIBRARY_TYPE SHARED CACHE STRING "" FORCE)
 add_subdirectory(GLFW SYSTEM) # target: glfw
 
 # GLAD
-add_library(glad STATIC glad/glad.c)
+# shared for the same reason: it holds the OpenGL functions, loaded once for everyone
+add_library(glad SHARED glad/glad.c)
+target_compile_definitions(glad PUBLIC GLAD_GLAPI_EXPORT PRIVATE GLAD_GLAPI_EXPORT_BUILD)
+target_link_libraries(glad PRIVATE ${CMAKE_DL_LIBS})   # glad uses dlopen on Linux, empty on Windows
 target_include_directories(glad SYSTEM PUBLIC glad) # include <glad/glad.h>
 
 # glm

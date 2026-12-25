@@ -14,4 +14,8 @@ struct Scene {
     std::shared_ptr<Scene> makeLive() const;
     void start();
     void update(float dt);
+
+    // the first game item with this name, children included, or null
+    // doesn't look inside nested scenes: names repeat there, so go step by step
+    GameItem* find(const std::string& itemName) const;
 };

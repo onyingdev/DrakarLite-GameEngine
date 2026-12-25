@@ -23,9 +23,21 @@
 
 //gameobject testing
 #include "Core/Scene/World.h"
+#include "Components/CameraComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
 #include "Components/HealthComponent.h"
+
+//input testing
+#include "Core/Services/GLFWKeyboard.h"
+#include "Core/Services/GLFWMouse.h"
+
+//script testing
+#include "Core/engine.h"
+#include "Core/Assets/Scripts/PlayControls.h"
+#include "Core/Assets/Scripts/ViewportCamera.h"
+#include "scripts/FollowScript.h"
+#include "scripts/PlayerScript.h"
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
@@ -33,11 +45,23 @@ void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 }
 
 
-void processInput(GLFWwindow *window)
-{
-    if(glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
-        glfwSetWindowShouldClose(window, true);
-}
+// a pretend gamepad with no GLFW in it, to test that any device fits. Turns its stick in a circle while plugged in
+struct FakePad : IInputDevice {
+    bool  plugged = false;
+    float angle   = 0.0f;
+
+    void  update() override { angle += 0.02f; }
+    bool  connected() const override { return plugged; }
+    float value(const std::string& control) const override {
+        if (control == "PadLeftX") return std::cos(angle);
+        if (control == "PadLeftY") return std::sin(angle);
+        return 0.0f;
+    }
+    // named by position: South is A on Xbox and Cross on PlayStation
+    bool has(const std::string& control) const override {
+        return control == "PadLeftX" || control == "PadLeftY" || control == "PadSouth";
+    }
+};
 
 
 float vertices[] = {
@@ -189,6 +213,11 @@ int main() {
 
 
 
+    // scripts reach the input and the world through the engine. init() isn't called, so it opens no window
+    Engine engine;
+    World& world = engine.world();
+    InputManager& input = engine.input();
+
     // ---------------- scene test: one car scene (the recipe), placed three times
     auto car = std::make_shared<Scene>();
     car->name = "car";
@@ -200,20 +229,29 @@ int main() {
     body->addComponent<HealthComponent>();
     car->gameItems.push_back(std::move(body));
 
-    World world;
     world.root = std::make_shared<Scene>();
     world.root->name = "root";
+
+    // the game's camera, used while playing
+    auto camera = std::make_unique<GameItem>();
+    camera->name = "camera";
+    camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
+    camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
+    camera->addComponent<CameraComponent>()->main = true;
+    world.root->gameItems.push_back(std::move(camera));
 
     auto carA = std::make_unique<GameItem>();
     carA->name = "carA";
     carA->transform.position.x = -2.0f;
     carA->scene = car;
+    carA->addComponent<FollowScript>()->target = "carB";
     world.root->gameItems.push_back(std::move(carA));
 
     auto carB = std::make_unique<GameItem>();
     carB->name = "carB";
     carB->transform.position.x = 2.0f;
     carB->scene = car;
+    carB->addComponent<PlayerScript>();
     world.root->gameItems.push_back(std::move(carB));
 
     // the same car again, this time in a box on the window
@@ -232,51 +270,114 @@ int main() {
     meshBox->addComponent<MeshComponent>()->model = model.get();
     world.root->canvasItems.push_back(std::move(meshBox));
 
-    std::cout << "SPACE = play / stop\n";
-    bool  spaceWasDown = false;
-    float lastTime     = (float)glfwGetTime();
+    // the engine scripts sit on items too, in their own scene
+    auto playControls = std::make_unique<GameItem>();
+    playControls->name = "playControls";
+    playControls->addComponent<PlayControls>();
+
+    // the editor's camera, used while stopped. Starts at the same place as the game's
+    auto viewport = std::make_unique<GameItem>();
+    viewport->name = "viewport";
+    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
+    viewport->transform.rotation.x = -5.7f;
+    viewport->addComponent<CameraComponent>();
+    viewport->addComponent<ViewportCamera>();
+
+    world.tools = std::make_shared<Scene>();
+    world.tools->name = "tools";
+    world.tools->gameItems.push_back(std::move(playControls));
+    world.tools->gameItems.push_back(std::move(viewport));
+    world.tools->start();
+
+    // ---------------- input test
+    input.devices.push_back(std::make_unique<GLFWKeyboard>(window));
+
+    // GLFWWindow passes the wheel on in the engine. There is no GLFWWindow here, so do it by hand
+    auto mouse = std::make_unique<GLFWMouse>(window);
+    glfwSetWindowUserPointer(window, mouse.get());
+    glfwSetScrollCallback(window, [](GLFWwindow* w, double, double y) {
+        static_cast<GLFWMouse*>(glfwGetWindowUserPointer(w))->wheel += (float)y;
+    });
+    input.devices.push_back(std::move(mouse));
+
+    auto fakePad = std::make_unique<FakePad>();
+    FakePad* pad = fakePad.get();   // only to plug it in and out below
+    input.devices.push_back(std::move(fakePad));
+
+    input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
+    input.bind("System", "Quit",      { { "Escape" } });
+    input.bind("System", "Play",      { { "P" } });
+    input.bind("System", "Pause",     { { "O" } });
+    input.bind("System", "PlugPad",   { { "F1" } });
+
+    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
+    input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+    input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
+    input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
+    input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
+    input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
+    input.bind("Viewport", "FlyFast", { { "LeftShift" } });
+
+    input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
+    input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
+    input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
+    input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
+    input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
+    input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
+    input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
+    input.bind("Gameplay", "Jump",    { { "Space" } });
+    input.bind("Gameplay", "Jump",    { { "PadSouth" } });
+    input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
+    input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
+
+    std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
+              << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
+              << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
+              << "The left cube follows the right one and jumps along\n"
+              << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
+
+    float lastTime  = (float)glfwGetTime();
 
     while(!glfwWindowShouldClose(window))
     {
-        processInput(window);
+        // the bottom layer follows the game, same as in Engine::frame
+        if (world.live) input.open("Gameplay");
+        else            input.close("Gameplay");
+
+        input.update(glfwGetTime());
+        if (input.pressed("Quit")) glfwSetWindowShouldClose(window, true);
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         shader->use();
-
-        glm::mat4 projection = glm::perspective(glm::radians(45.0f), 800.0f / 600.0f, 0.1f, 100.0f);
-        glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 
         float time = (float)glfwGetTime();
         float dt   = time - lastTime;
         lastTime   = time;
 
-        bool spaceDown = glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
-        if (spaceDown && !spaceWasDown) {   // only on the frame it goes down
-            if (world.live) {
-                world.stop();
-            } else {
-                world.play();
-
-                // damage carA only: carB and the recipe must stay at 100
-                auto* healthA = world.live->gameItems[0]->scene->gameItems[0]->getComponent<HealthComponent>();
-                auto* healthB = world.live->gameItems[1]->scene->gameItems[0]->getComponent<HealthComponent>();
-                auto* recipe  = car->gameItems[0]->getComponent<HealthComponent>();
-                healthA->health -= 25.0f;
-                std::cout << "carA " << healthA->health << ", carB " << healthB->health
-                          << ", recipe " << recipe->health << "\n";
-            }
+        if (input.pressed("PlugPad")) {
+            pad->plugged = !pad->plugged;
+            std::cout << "pretend gamepad " << (pad->plugged ? "plugged in" : "unplugged") << "\n";
         }
-        spaceWasDown = spaceDown;
 
-        if (world.live) {
-            world.live->update(dt);   // every car spins, through its own SpinComponent
-            world.live->gameItems[0]->transform.position.y = std::sin(time);   // only carA bobs
+        world.update(dt);   // the scripts do the rest
+
+        // on play, damage carA only: carB and the recipe must stay at 100
+        if (input.pressed("Play") && world.live) {
+            auto* healthA = world.live->find("carA")->scene->find("body")->getComponent<HealthComponent>();
+            auto* healthB = world.live->find("carB")->scene->find("body")->getComponent<HealthComponent>();
+            auto* recipe  = car->find("body")->getComponent<HealthComponent>();
+            healthA->health -= 25.0f;
+            std::cout << "carA " << healthA->health << ", carB " << healthB->health
+                      << ", recipe " << recipe->health << "\n";
         }
 
         Scene& scene = world.active();
 
-        shader->setMat4("projection", projection);
-        shader->setMat4("view", view);
+        // playing: the game's camera. Stopped: the editor's
+        const FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
+        shader->setMat4("projection", eye.camera->projection(800.0f / 600.0f));
+        shader->setMat4("view", eye.camera->view(eye.world));
         shader->setInt("texture_diffuse", 0);
 
         for (const auto& item : scene.gameItems)
