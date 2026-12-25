@@ -291,11 +291,13 @@ int main() {
     FakePad* pad = fakePad.get();   // only to plug it in and out below
     input.devices.push_back(std::move(fakePad));
 
+    input.alwaysOn = { "System", "Tools" };   // the other groups answer only while open and on top
     input.bind("System", "Quit",      { { "Escape" } });
     input.bind("System", "Play",      { { "P" } });
+    input.bind("System", "Pause",     { { "O" } });
     input.bind("System", "PlugPad",   { { "F1" } });
 
-    // its own group, because "Gameplay" is off while stopped
+    // its own group, because "Gameplay" only answers while playing
     input.bind("Tools", "Turn",       { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
     input.bind("Tools", "Turn",       { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
 
@@ -310,9 +312,8 @@ int main() {
     input.bind("Gameplay", "Jump",    { { "PadSouth" } });
     input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
     input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
-    input.setGroup("Gameplay", false);   // on while playing
 
-    std::cout << "P = play / stop, ESC = quit. While playing, the right cube:\n"
+    std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
               << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
               << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
               << "The left cube follows the right one and jumps along\n"
@@ -322,6 +323,10 @@ int main() {
 
     while(!glfwWindowShouldClose(window))
     {
+        // the bottom layer follows the game, same as in Engine::frame
+        if (world.live) input.open("Gameplay");
+        else            input.close("Gameplay");
+
         input.update(glfwGetTime());
         if (input.pressed("Quit")) glfwSetWindowShouldClose(window, true);
 

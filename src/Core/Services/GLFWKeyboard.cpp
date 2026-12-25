@@ -5,7 +5,7 @@
 // our name -> the GLFW key
 static const std::unordered_map<std::string, int> keys = {
     { "W", GLFW_KEY_W }, { "A", GLFW_KEY_A }, { "S", GLFW_KEY_S }, { "D", GLFW_KEY_D },
-    { "P", GLFW_KEY_P }, { "R", GLFW_KEY_R },
+    { "O", GLFW_KEY_O }, { "P", GLFW_KEY_P }, { "R", GLFW_KEY_R },
     { "Space", GLFW_KEY_SPACE }, { "Escape", GLFW_KEY_ESCAPE }, { "F1", GLFW_KEY_F1 },
     { "LeftShift", GLFW_KEY_LEFT_SHIFT }, { "LeftCtrl", GLFW_KEY_LEFT_CONTROL },
 };

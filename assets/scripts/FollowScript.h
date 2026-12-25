@@ -14,7 +14,7 @@ struct FollowScript : Script {
     std::unique_ptr<Component> clone() const override { return std::make_unique<FollowScript>(*this); }
 
     void start() override {
-        GameItem* found = world().live->find(target);
+        GameItem* found = find(target);
         if (found) player = found->getComponent<PlayerScript>();
         if (!player) std::cerr << "[FollowScript] no item called \"" << target << "\" with a PlayerScript\n";
     }

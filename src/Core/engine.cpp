@@ -57,8 +57,10 @@ void Engine::init() {
     m_input.devices = m_window->createInputDevices();
 
     //test bindings, remove once they load from input.yaml
+    m_input.alwaysOn = { "System", "Tools" };   // the other groups answer only while open and on top
     m_input.bind("System",   "Quit", { { "Escape" } });
     m_input.bind("System",   "Play", { { "P" } });
+    m_input.bind("System",   "Pause", { { "O" } });
     m_input.bind("Tools",    "Turn", { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
     m_input.bind("Tools",    "Turn", { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
 
@@ -167,6 +169,10 @@ void Engine::frame() {
         m_viewHeight = m_window->height();
         m_renderer->onResize(m_viewWidth, m_viewHeight);
     }
+
+    // the bottom layer follows the game. Menus open their own on top
+    if (m_world.live) m_input.open("Gameplay");
+    else              m_input.close("Gameplay");
 
     m_input.update(m_window->time());
     if (m_input.pressed("Quit")) requestQuit();

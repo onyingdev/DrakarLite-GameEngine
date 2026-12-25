@@ -1,5 +1,6 @@
 #include "Core/InputManager.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -16,13 +17,19 @@ void InputManager::bind(const std::string& group, const std::string& name, const
     }
 }
 
-void InputManager::setGroup(const std::string& group, bool on) {
-    if (on) groupsOff.erase(group);
-    else    groupsOff.insert(group);
+void InputManager::open(const std::string& group) {
+    if (std::find(layers.begin(), layers.end(), group) == layers.end())
+        layers.push_back(group);
+}
+
+void InputManager::close(const std::string& group) {
+    layers.erase(std::find(layers.begin(), layers.end(), group), layers.end());
 }
 
 void InputManager::update(double time) {
     now = time;
+    top = layers.empty() ? "" : layers.back();
+
     for (const auto& device : devices) device->update();
 
     for (auto& [name, action] : actions) {
@@ -53,7 +60,7 @@ void InputManager::update(double time) {
         action.wasDown = action.down;
         action.down    = glm::length(action.value) > 0.5f;   // a stick counts as pressed from half way
 
-        if (action.down && !action.wasDown && !groupsOff.count(action.group))
+        if (action.down && !action.wasDown && answers(action.group))
             action.pressTime = now;
     }
 }
@@ -81,11 +88,15 @@ float InputManager::strongest(const std::string& control) const {
     return best;
 }
 
+bool InputManager::answers(const std::string& group) const {
+    return group == top || alwaysOn.count(group);
+}
+
 InputAction* InputManager::find(const std::string& name) {
     auto found = actions.find(name);
     if (found == actions.end()) {
         if (warned.insert(name).second) std::cerr << "[Input] no action called \"" << name << "\"\n";
         return nullptr;
     }
-    return groupsOff.count(found->second.group) ? nullptr : &found->second;
+    return answers(found->second.group) ? &found->second : nullptr;
 }

@@ -2,6 +2,10 @@
 
 #include <string>
 
+//Design notes: As for this version of the engine we dont have input component. 
+// Since its not really necessary, an input component would be really good for separating
+// input sources and device sources, previous version input component had much more use cases.
+
 // one per device and library: a keyboard through GLFW, a gamepad through Steam...
 // controls are plain names like "Space" or "MouseX", each device keeps its own list of them
 struct IInputDevice {
