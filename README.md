@@ -19,6 +19,14 @@ Graphics:
 - Image based lighting
 - Torrence BRDF
 
+Other features (notes):
+- 2D renderer
+- Editor UI
+- AssetManager and TextureManager
+- VFS (filemanager)
+- Sound and Physics (FMOD, FracturePhysics Engine)
+- Runtime compilation
+
 Compilation, execute on root:
 ```powershell
 cmake -B build
@@ -38,6 +46,5 @@ AI usage:
 This project also serves as a learning project, AI integration has been limited to:
 - Debugging
 - Partial code review
-- Language helper
-
+- Language helper and assistance
 - All architectural decisions has been made by hand and documented
