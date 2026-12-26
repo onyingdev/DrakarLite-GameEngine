@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <imgui.h>
 
 //rendering and settings
 #include "Render/API/IRenderer.h"
@@ -27,6 +28,11 @@
 #include "Components/CameraComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
+
+//editor
+#include "Editor/Panels/InspectorPanel.h"
+#include "Editor/Panels/SceneTreePanel.h"
+#include "Editor/Panels/StatsPanel.h"
 
 //scripts
 #include "Core/Assets/Scripts/PlayControls.h"
@@ -55,6 +61,15 @@ void Engine::init() {
 
     // the window knows which devices it can read, the engine doesn't need to
     m_input.devices = m_window->createInputDevices();
+
+    // editor: ImGui needs both the window and the renderer
+    ImGui::CreateContext();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
+    m_window->initUI();
+    m_renderer->initUI();
+    m_editor.addPanel<StatsPanel>();
+    m_editor.addPanel<SceneTreePanel>();
+    m_editor.addPanel<InspectorPanel>();
 
     //test bindings, remove once they load from input.yaml
     m_input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
@@ -240,6 +255,15 @@ void Engine::frame() {
         }
     }
 
+    // the editor goes over everything
+    m_renderer->beginUI();
+    m_window->beginUI();
+    ImGui::NewFrame();
+    m_editor.draw();
+    ImGui::Render();
+    m_renderer->drawUI();
+    m_window->drawDetachedUI();
+
     m_window->swapBuffers();     // show it
     m_window->pollEvents();      // answer the OS, handle X and resize
 }
@@ -253,6 +277,13 @@ void Engine::shutdown() {
     model.reset(); //model cleanup
     m_shader.reset();
     if (!m_window) return;
+
+    // shutdown runs twice, from run and from the destructor
+    if (ImGui::GetCurrentContext()) {
+        m_renderer->shutdownUI();
+        m_window->shutdownUI();
+        ImGui::DestroyContext();
+    }
 }
 
 std::unique_ptr<IRenderer> Engine::createRenderer(const RendererCreateInfo& info) {

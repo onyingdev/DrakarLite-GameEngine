@@ -1,6 +1,7 @@
 #include "Core/Services/GLFWMouse.h"
 
 #include <GLFW/glfw3.h>
+#include <imgui.h>
 
 GLFWMouse::GLFWMouse(GLFWwindow* w) : window(w) {
     glfwSetInputMode(window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
@@ -33,4 +34,9 @@ bool GLFWMouse::has(const std::string& control) const {
 
 bool GLFWMouse::isDistance(const std::string& control) const {
     return control == "MouseX" || control == "MouseY" || control == "MouseWheel";
+}
+
+// a click on a panel must not reach the game. No ImGui running = no editor, so always connected
+bool GLFWMouse::connected() const {
+    return !ImGui::GetCurrentContext() || !ImGui::GetIO().WantCaptureMouse;
 }

@@ -16,6 +16,10 @@ class OpenGLRenderer : public IRenderer {
         void beginScene() override;
         void finishWindow() override;
         void beginCanvasBox(const glm::vec2& position, const glm::vec2& size) override;
+        void initUI() override;
+        void beginUI() override;
+        void drawUI() override;
+        void shutdownUI() override;
 
     private:
         // window size

@@ -1,0 +1,33 @@
+#include "Editor/Panels/InspectorPanel.h"
+
+#include <cstdio>
+#include <imgui.h>
+#include "Core/Scene/Item.h"
+#include "Editor/Editor.h"
+
+void InspectorPanel::draw() {
+    Item* item = editor->selected;
+    if (!item) {
+        ImGui::TextUnformatted("Nothing selected");
+        return;
+    }
+
+    ImGui::PushID(item);   // so text being typed for one item never ends up in the next one
+
+    char text[128];
+    std::snprintf(text, sizeof(text), "%s", item->name.c_str());
+    if (ImGui::InputText("Name", text, sizeof(text))) item->name = text;
+
+    if (auto* game = dynamic_cast<GameItem*>(item)) {
+        ImGui::DragFloat3("Position", &game->transform.position.x, 0.05f);
+        ImGui::DragFloat3("Rotation", &game->transform.rotation.x, 0.5f);
+        ImGui::DragFloat3("Scale",    &game->transform.scale.x,    0.01f);
+    }
+    if (auto* canvas = dynamic_cast<CanvasItem*>(item)) {
+        ImGui::DragFloat2("Position", &canvas->transform.position.x, 0.005f);
+        ImGui::DragFloat2("Size",     &canvas->transform.size.x, 1.0f, 1.0f, 4000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+    }
+
+    ImGui::Text("Components: %d", (int)item->components.size());
+    ImGui::PopID();
+}

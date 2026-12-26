@@ -39,6 +39,15 @@
 #include "scripts/FollowScript.h"
 #include "scripts/PlayerScript.h"
 
+//editor testing
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+#include "Editor/Editor.h"
+#include "Editor/Panels/InspectorPanel.h"
+#include "Editor/Panels/SceneTreePanel.h"
+#include "Editor/Panels/StatsPanel.h"
+
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
     glViewport(0, 0, width, height);
@@ -151,6 +160,7 @@ int main() {
         return -1;
     }
     glfwMakeContextCurrent(window);
+    glfwSwapInterval(0);   // no vsync, so the Stats panel shows the real speed
 
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
@@ -337,6 +347,19 @@ int main() {
               << "The left cube follows the right one and jumps along\n"
               << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
 
+    // ---------------- editor test
+    // after our own scroll callback: ImGui passes the wheel on to the callback that was there before
+    // in the engine GLFWWindow has the glfw lines and OpenGLRenderer the opengl3 lines
+    ImGui::CreateContext();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 460");
+
+    Editor& editor = engine.editor();
+    editor.addPanel<StatsPanel>();
+    editor.addPanel<SceneTreePanel>();
+    editor.addPanel<InspectorPanel>();
+
     float lastTime  = (float)glfwGetTime();
 
     while(!glfwWindowShouldClose(window))
@@ -363,9 +386,12 @@ int main() {
         world.update(dt);   // the scripts do the rest
 
         // on play, damage carA only: carB and the recipe must stay at 100
-        if (input.pressed("Play") && world.live) {
-            auto* healthA = world.live->find("carA")->scene->find("body")->getComponent<HealthComponent>();
-            auto* healthB = world.live->find("carB")->scene->find("body")->getComponent<HealthComponent>();
+        // the names can be changed in the inspector now, so they may not be found
+        GameItem* liveA = world.live ? world.live->find("carA") : nullptr;
+        GameItem* liveB = world.live ? world.live->find("carB") : nullptr;
+        if (input.pressed("Play") && liveA && liveB && car->find("body")) {
+            auto* healthA = liveA->scene->find("body")->getComponent<HealthComponent>();
+            auto* healthB = liveB->scene->find("body")->getComponent<HealthComponent>();
             auto* recipe  = car->find("body")->getComponent<HealthComponent>();
             healthA->health -= 25.0f;
             std::cout << "carA " << healthA->health << ", carB " << healthB->health
@@ -426,6 +452,19 @@ int main() {
         glViewport(0, 0, windowWidth, windowHeight);
         glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
 
+        // the editor goes over everything
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+        editor.draw();
+        ImGui::Render();
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        // panels dragged out of the main window
+        ImGui::UpdatePlatformWindows();
+        ImGui::RenderPlatformWindowsDefault();
+        glfwMakeContextCurrent(window);   // the detached windows took it
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
@@ -433,6 +472,10 @@ int main() {
     //glDeleteVertexArrays(1, &VAO);
     //glDeleteBuffers(1, &VBO);
    // glDeleteBuffers(1, &EBO);
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+
     model.reset(); //cleaning model data
     shader.reset();
 

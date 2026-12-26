@@ -29,5 +29,11 @@ class IWindow {
         // the devices this window can read, ready for the InputManager. Call it once
         virtual std::vector<std::unique_ptr<IInputDevice>> createInputDevices() = 0;
 
+        // the window's half of ImGui: mouse, keyboard and panels dragged out. The renderer has the other half
+        virtual void initUI() = 0;
+        virtual void beginUI() = 0;          // every frame, before ImGui::NewFrame
+        virtual void drawDetachedUI() = 0;   // every frame, after the renderer's drawUI
+        virtual void shutdownUI() = 0;
+
         virtual GLLoaderFn glLoader() const { return nullptr; }
 };

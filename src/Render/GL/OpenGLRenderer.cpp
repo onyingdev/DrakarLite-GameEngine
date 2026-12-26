@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
+#include <imgui.h>
+#include <imgui_impl_opengl3.h>
 
 OpenGLRenderer::~OpenGLRenderer() {
     // the window must still be alive here
@@ -96,4 +98,13 @@ void OpenGLRenderer::beginCanvasBox(const glm::vec2& position, const glm::vec2& 
     glEnable(GL_SCISSOR_TEST);
     glClear(GL_DEPTH_BUFFER_BIT);
     glDisable(GL_SCISSOR_TEST);
+}
+
+void OpenGLRenderer::initUI()     { ImGui_ImplOpenGL3_Init("#version 460"); }
+void OpenGLRenderer::beginUI()    { ImGui_ImplOpenGL3_NewFrame(); }
+void OpenGLRenderer::shutdownUI() { ImGui_ImplOpenGL3_Shutdown(); }
+
+void OpenGLRenderer::drawUI() {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); // the real window
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }

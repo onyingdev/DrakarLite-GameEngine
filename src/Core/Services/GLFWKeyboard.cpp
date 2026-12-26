@@ -1,6 +1,7 @@
 #include "Core/Services/GLFWKeyboard.h"
 
 #include <GLFW/glfw3.h>
+#include <imgui.h>
 
 // our name -> the GLFW key
 static const std::unordered_map<std::string, int> keys = {
@@ -27,4 +28,9 @@ float GLFWKeyboard::value(const std::string& control) const {
 
 bool GLFWKeyboard::has(const std::string& control) const {
     return keys.count(control) > 0;
+}
+
+// a P typed in a name must not start the game. No ImGui running = no editor, so always connected
+bool GLFWKeyboard::connected() const {
+    return !ImGui::GetCurrentContext() || !ImGui::GetIO().WantCaptureKeyboard;
 }

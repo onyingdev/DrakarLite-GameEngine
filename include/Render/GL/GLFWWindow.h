@@ -23,6 +23,10 @@ class GLFWWindow : public IWindow {
 
         double time() const override;
         std::vector<std::unique_ptr<IInputDevice>> createInputDevices() override;
+        void initUI() override;
+        void beginUI() override;
+        void drawDetachedUI() override;
+        void shutdownUI() override;
         GLLoaderFn glLoader() const override;
 
     private:

@@ -44,4 +44,10 @@ class IRenderer {
         /// position = top-left corner, 0..1 of the picture (black bars not included). size = window pixels.
         virtual void beginCanvasBox(const glm::vec2& position, const glm::vec2& size) = 0;
 
+        // the renderer's half of ImGui: drawing it. The window has the other half
+        virtual void initUI() = 0;
+        virtual void beginUI() = 0;   // every frame, before ImGui::NewFrame
+        virtual void drawUI() = 0;    // after ImGui::Render, straight onto the window
+        virtual void shutdownUI() = 0;
+
 };
