@@ -4,11 +4,11 @@
 #include <glm/glm.hpp>
 #include "Render/API/IShader.h"
 
-struct Item;
+struct Object;
 
 // base of every component. The functions do nothing here, each type overrides the ones it needs
 struct Component {
-    Item* owner = nullptr;   // the item that holds this component
+    Object* owner = nullptr;   // the object that holds this component
 
     virtual ~Component() = default;
 
@@ -18,6 +18,6 @@ struct Component {
     virtual void start() {}                 // once, when play starts
     virtual void update(float /*dt*/) {}    // every frame while playing. dt = seconds since the last frame
 
-    // world = where to draw. The item passes it in, so the same component works on a GameItem and a CanvasItem
+    // world = where to draw. The object passes it in, so the same component works on a GameObject and a CanvasObject
     virtual void draw(const glm::mat4& /*world*/, IShader& /*shader*/) const {}
 };

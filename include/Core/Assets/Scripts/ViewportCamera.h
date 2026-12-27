@@ -2,7 +2,7 @@
 
 #include "Core/Components/EngineScript.h"
 
-// flies the editor's camera while the game is stopped. Sits on an item in World::tools, next to a CameraComponent
+// flies the editor's camera while the game is stopped. Sits on an object in World::tools, next to a CameraComponent
 struct ViewportCamera : EngineScript {
     float speed           = 5.0f;
     float fastSpeed       = 15.0f;
@@ -14,7 +14,7 @@ struct ViewportCamera : EngineScript {
     bool canRun() const override { return !world().live; }
 
     void tick(float dt) override {
-        Transform3D& place = item()->transform;
+        Transform3D& place = object()->transform;
 
         // no dt for the mouse: it already gives a distance, not a speed
         const glm::vec2 look = input().direction("Look");

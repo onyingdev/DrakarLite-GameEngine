@@ -8,14 +8,14 @@
 
 struct Scene;   // the full type is in Scene.h, which needs this file first
 
-// what GameItem and CanvasItem have in common.
-// Items are always held by unique_ptr: they never move in memory, so a component can keep a pointer to its owner
-struct Item {
+// what GameObject and CanvasObject have in common.
+// Objects are always held by unique_ptr: they never move in memory, so a component can keep a pointer to its owner
+struct Object {
     std::string name;
     std::vector<std::unique_ptr<Component>> components;
     std::shared_ptr<Scene> scene;   // nested scene, shared by everyone who points to it
 
-    virtual ~Item() = default;
+    virtual ~Object() = default;
 
     // adds a new T and returns it, so its values can be set
     template<typename T>
@@ -27,7 +27,7 @@ struct Item {
         return result;
     }
 
-    // the first T on this item, or null
+    // the first T on this object, or null
     template<typename T>
     T* getComponent() const {
         for (const auto& component : components)
@@ -35,38 +35,38 @@ struct Item {
         return nullptr;
     }
 
-    // the part of makeLive, start and update that both item types share: components and nested scene
-    void copyTo(Item& live) const;
+    // the part of makeLive, start and update that both object types share: components and nested scene
+    void copyTo(Object& live) const;
     void startSelf();
     void updateSelf(float dt);
 };
 
-struct GameItem : Item {
+struct GameObject : Object {
     Transform3D transform;          // built in
-    std::vector<std::unique_ptr<GameItem>> children;
+    std::vector<std::unique_ptr<GameObject>> children;
 
-    // the item this one is placed under: its parent, or the item that holds its nested scene. Null at the top
-    // set by makeLive, so only while playing: in the recipe a shared scene can sit under many items at once
-    GameItem* parent = nullptr;
+    // the object this one is placed under: its parent, or the object that holds its nested scene. Null at the top
+    // set by makeLive, so only while playing: in the recipe a shared scene can sit under many objects at once
+    GameObject* parent = nullptr;
 
-    // where this item is in the world, parents included. Its position is glm::vec3(worldMatrix()[3])
+    // where this object is in the world, parents included. Its position is glm::vec3(worldMatrix()[3])
     // needs parent, so only correct while playing
     glm::mat4 worldMatrix() const;
 
-    std::unique_ptr<GameItem> makeLive() const;   // a separate copy to play with, models stay shared
+    std::unique_ptr<GameObject> makeLive() const;   // a separate copy to play with, models stay shared
     void start();
     void update(float dt);
 
-    // draws this item, its children and its nested scene. parentWorld = where the parent is in the world
+    // draws this object, its children and its nested scene. parentWorld = where the parent is in the world
     void draw(const glm::mat4& parentWorld, IShader& shader) const;
 };
 
 // placed on the window, but what it shows can be 3D
-struct CanvasItem : Item {
+struct CanvasObject : Object {
     Transform2D transform;          // built in
-    std::vector<std::unique_ptr<CanvasItem>> children;
+    std::vector<std::unique_ptr<CanvasObject>> children;
 
-    std::unique_ptr<CanvasItem> makeLive() const;
+    std::unique_ptr<CanvasObject> makeLive() const;
     void start();
     void update(float dt);
 };

@@ -24,7 +24,7 @@ add_library(DrakarEngine SHARED
     src/Core/FileManager.cpp
     src/Core/InputManager.cpp
     src/Core/engine.cpp
-    src/Core/Scene/Item.cpp
+    src/Core/Scene/Object.cpp
     src/Core/Scene/Scene.cpp
     src/Core/Services/GLFWKeyboard.cpp
     src/Core/Services/GLFWMouse.cpp

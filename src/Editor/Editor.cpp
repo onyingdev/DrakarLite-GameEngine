@@ -4,7 +4,7 @@
 #include "Core/engine.h"
 
 void Editor::draw() {
-    // play and stop swap every item for another one, so the selected one is gone
+    // play and stop swap every object for another one, so the selected one is gone
     const Scene* now = &Engine::instance().world().active();
     if (now != shown) selected = nullptr;
     shown = now;

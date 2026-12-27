@@ -355,61 +355,61 @@ int main() {
     auto car = std::make_shared<Scene>();
     car->name = "car";
 
-    auto body = std::make_unique<GameItem>();
+    auto body = std::make_unique<GameObject>();
     body->name = "body";
     body->addComponent<MeshComponent>()->model = model.get();
     body->addComponent<SpinComponent>();
     body->addComponent<HealthComponent>();
-    car->gameItems.push_back(std::move(body));
+    car->gameObjects.push_back(std::move(body));
 
     world.root = std::make_shared<Scene>();
     world.root->name = "root";
 
     // the game's camera, used while playing
-    auto camera = std::make_unique<GameItem>();
+    auto camera = std::make_unique<GameObject>();
     camera->name = "camera";
     camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
     camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
     camera->addComponent<CameraComponent>()->main = true;
-    world.root->gameItems.push_back(std::move(camera));
+    world.root->gameObjects.push_back(std::move(camera));
 
-    auto carA = std::make_unique<GameItem>();
+    auto carA = std::make_unique<GameObject>();
     carA->name = "carA";
     carA->transform.position.x = -2.0f;
     carA->scene = car;
     carA->addComponent<FollowScript>()->target = "carB";
-    world.root->gameItems.push_back(std::move(carA));
+    world.root->gameObjects.push_back(std::move(carA));
 
-    auto carB = std::make_unique<GameItem>();
+    auto carB = std::make_unique<GameObject>();
     carB->name = "carB";
     carB->transform.position.x = 2.0f;
     carB->scene = car;
     carB->addComponent<PlayerScript>();
-    world.root->gameItems.push_back(std::move(carB));
+    world.root->gameObjects.push_back(std::move(carB));
 
     // the same car again, this time in a box on the window
-    auto carBox = std::make_unique<CanvasItem>();
+    auto carBox = std::make_unique<CanvasObject>();
     carBox->name = "carBox";
     carBox->transform.position = glm::vec2(0.53f, 0.53f);
     carBox->transform.size = glm::vec2(200.0f);
     carBox->scene = car;
-    world.root->canvasItems.push_back(std::move(carBox));
+    world.root->canvasObjects.push_back(std::move(carBox));
 
-    // a canvas item with a 3D component directly on it, no scene needed
-    auto meshBox = std::make_unique<CanvasItem>();
+    // a canvas object with a 3D component directly on it, no scene needed
+    auto meshBox = std::make_unique<CanvasObject>();
     meshBox->name = "meshBox";
     meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
     meshBox->transform.size = glm::vec2(150.0f);
     meshBox->addComponent<MeshComponent>()->model = model.get();
-    world.root->canvasItems.push_back(std::move(meshBox));
+    world.root->canvasObjects.push_back(std::move(meshBox));
 
-    // the engine scripts sit on items too, in their own scene
-    auto playControls = std::make_unique<GameItem>();
+    // the engine scripts sit on objects too, in their own scene
+    auto playControls = std::make_unique<GameObject>();
     playControls->name = "playControls";
     playControls->addComponent<PlayControls>();
 
     // the editor's camera, used while stopped. Starts at the same place as the game's
-    auto viewport = std::make_unique<GameItem>();
+    auto viewport = std::make_unique<GameObject>();
     viewport->name = "viewport";
     viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
     viewport->transform.rotation.x = -5.7f;
@@ -418,8 +418,8 @@ int main() {
 
     world.tools = std::make_shared<Scene>();
     world.tools->name = "tools";
-    world.tools->gameItems.push_back(std::move(playControls));
-    world.tools->gameItems.push_back(std::move(viewport));
+    world.tools->gameObjects.push_back(std::move(playControls));
+    world.tools->gameObjects.push_back(std::move(viewport));
     world.tools->start();
 
     // ---------------- input test
@@ -510,8 +510,8 @@ int main() {
 
         // on play, damage carA only: carB and the recipe must stay at 100
         // the names can be changed in the inspector now, so they may not be found
-        GameItem* liveA = world.live ? world.live->find("carA") : nullptr;
-        GameItem* liveB = world.live ? world.live->find("carB") : nullptr;
+        GameObject* liveA = world.live ? world.live->find("carA") : nullptr;
+        GameObject* liveB = world.live ? world.live->find("carB") : nullptr;
         if (input.pressed("Play") && liveA && liveB && car->find("body")) {
             auto* healthA = liveA->scene->find("body")->getComponent<HealthComponent>();
             auto* healthB = liveB->scene->find("body")->getComponent<HealthComponent>();
@@ -529,19 +529,19 @@ int main() {
         shader->setMat4("view", eye.camera->view(eye.world));
         shader->setInt("texture_diffuse", 0);
 
-        for (const auto& item : scene.gameItems)
-            item->draw(glm::mat4(1.0f), *shader);
+        for (const auto& object : scene.gameObjects)
+            object->draw(glm::mat4(1.0f), *shader);
 
         // canvas goes last, on top of the world. Each box is a small window with its own camera
-        // for now only the 3D items of top-level boxes: 2D items need a 2D shader
+        // for now only the 3D objects of top-level boxes: 2D objects need a 2D shader
         int windowWidth, windowHeight;
         glfwGetFramebufferSize(window, &windowWidth, &windowHeight);
 
-        for (const auto& item : scene.canvasItems) {
-            int w = (int)item->transform.size.x;
-            int h = (int)item->transform.size.y;
-            int x = (int)(item->transform.position.x * windowWidth);
-            int y = windowHeight - (int)(item->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
+        for (const auto& object : scene.canvasObjects) {
+            int w = (int)object->transform.size.x;
+            int h = (int)object->transform.size.y;
+            int x = (int)(object->transform.position.x * windowWidth);
+            int y = windowHeight - (int)(object->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
 
             // clear only this box, so the world can't cover it
             //this clears a section of the screen
@@ -562,11 +562,11 @@ int main() {
             shader->setMat4("projection", glm::perspective(glm::radians(45.0f), (float)w / h, 0.1f, 100.0f));
             shader->setMat4("view", glm::lookAt(glm::vec3(0.0f, 1.0f, 5.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
 
-            for (const auto& component : item->components)
+            for (const auto& component : object->components)
                 component->draw(glm::mat4(1.0f), *shader);
 
-            if (item->scene) {
-                for (const auto& child : item->scene->gameItems)
+            if (object->scene) {
+                for (const auto& child : object->scene->gameObjects)
                     child->draw(glm::mat4(1.0f), *shader);
             }
         }
