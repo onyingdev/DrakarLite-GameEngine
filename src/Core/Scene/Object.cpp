@@ -34,7 +34,8 @@ void Object::updateSelf(float dt)
 
 std::unique_ptr<GameObject> GameObject::makeLive() const
 {
-    auto live = std::make_unique<GameObject>();
+    // the file's parts first, then our own go on the same object
+    auto live = source ? source->makeLive() : std::make_unique<GameObject>();
     copyTo(*live);
     live->transform = transform;
     for (const auto& child : children) live->children.push_back(child->makeLive());
@@ -68,6 +69,8 @@ void GameObject::update(float dt)
 void GameObject::draw(const glm::mat4& parentWorld, IShader& shader) const
 {
     glm::mat4 world = parentWorld * transform.matrix();
+
+    if (source) source->draw(world, shader);
 
     for (const auto& component : components)
         component->draw(world, shader);

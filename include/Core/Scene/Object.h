@@ -45,6 +45,11 @@ struct GameObject : Object {
     Transform3D transform;          // built in
     std::vector<std::unique_ptr<GameObject>> children;
 
+    // what this object is made of, from a .gobj file. Shared by everyone placed from it, so change it once and all change
+    // null when there is no file, and always null while playing: makeLive gives each object its own copy of the parts
+    // the file never has a place of its own, name and transform come from this object
+    std::shared_ptr<GameObject> source;
+
     // the object this one is placed under: its parent, or the object that holds its nested scene. Null at the top
     // set by makeLive, so only while playing: in the recipe a shared scene can sit under many objects at once
     GameObject* parent = nullptr;

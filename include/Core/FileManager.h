@@ -47,7 +47,7 @@ struct FileManager {
     bool read(const std::string& path, std::string& out, const std::string& user = "");
 
     // saves a file, new or existing. Makes the folders too. For scenes, settings and save games
-    //   files.write("assets/scenes/level1.scene", text);
+    //   files.write("assets/scenes/level1.scn", text);
     // writes a second file first, then swaps it in. So a crash halfway never leaves a broken file
     bool write(const std::string& path, const std::string& bytes);
 

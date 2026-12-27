@@ -10,6 +10,11 @@ struct MouseTurn : EngineScript {
 
     std::unique_ptr<Component> clone() const override { return std::make_unique<MouseTurn>(*this); }
 
+    void fields(Fields& f) override {
+        f.add("target", target);
+        f.add("degreesPerPixel", degreesPerPixel);
+    }
+
     void tick(float /*dt*/) override {
         // searched every frame: play and stop swap the object for another one
         GameObject* found = find(target);

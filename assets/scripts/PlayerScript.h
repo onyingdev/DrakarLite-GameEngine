@@ -12,6 +12,11 @@ struct PlayerScript : Script {
 
     std::unique_ptr<Component> clone() const override { return std::make_unique<PlayerScript>(*this); }
 
+    void fields(Fields& f) override {
+        f.add("walkSpeed", walkSpeed);
+        f.add("sprintSpeed", sprintSpeed);
+    }
+
     void start() override { startPlace = object()->transform; }
 
     void tick(float dt) override {

@@ -10,6 +10,12 @@ struct ViewportCamera : EngineScript {
 
     std::unique_ptr<Component> clone() const override { return std::make_unique<ViewportCamera>(*this); }
 
+    void fields(Fields& f) override {
+        f.add("speed", speed);
+        f.add("fastSpeed", fastSpeed);
+        f.add("degreesPerPixel", degreesPerPixel);
+    }
+
     // other engine scripts always run, this one leaves the game alone
     bool canRun() const override { return !world().live; }
 

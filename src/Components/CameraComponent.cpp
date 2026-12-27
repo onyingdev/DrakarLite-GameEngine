@@ -16,24 +16,25 @@ glm::mat4 CameraComponent::projection(float aspect) const
 }
 
 // same walk as GameObject::draw, so the camera ends up exactly where a model on that object would
-static void searchObjects(const std::vector<std::unique_ptr<GameObject>>& objects, const glm::mat4& parent, FoundCamera& found)
+static void searchObject(const GameObject& object, const glm::mat4& parent, FoundCamera& found)
 {
-    for (const auto& object : objects) {
-        const glm::mat4 world = parent * object->transform.matrix();
+    const glm::mat4 world = parent * object.transform.matrix();
 
-        if (const auto* camera = object->getComponent<CameraComponent>()) {
-            if (!found.camera || (camera->main && !found.camera->main))
-                found = { camera, world };
-        }
+    if (const auto* camera = object.getComponent<CameraComponent>()) {
+        if (!found.camera || (camera->main && !found.camera->main))
+            found = { camera, world };
+    }
 
-        searchObjects(object->children, world, found);
-        if (object->scene) searchObjects(object->scene->gameObjects, world, found);
+    if (object.source) searchObject(*object.source, world, found);
+    for (const auto& child : object.children) searchObject(*child, world, found);
+    if (object.scene) {
+        for (const auto& child : object.scene->gameObjects) searchObject(*child, world, found);
     }
 }
 
 FoundCamera findCamera(const Scene& scene)
 {
     FoundCamera found;
-    searchObjects(scene.gameObjects, glm::mat4(1.0f), found);
+    for (const auto& object : scene.gameObjects) searchObject(*object, glm::mat4(1.0f), found);
     return found;
 }

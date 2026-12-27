@@ -48,6 +48,7 @@ target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)
 add_executable(Testing testing.cpp)
 target_link_libraries(Testing PRIVATE glfw glad)
 target_link_libraries(Testing PRIVATE DrakarEngine)
+target_link_libraries(Testing PRIVATE ryml)   # reads .gobj and .scn files, moves to the engine with the loader
 
 add_custom_command(TARGET Testing POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

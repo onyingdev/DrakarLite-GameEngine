@@ -13,6 +13,12 @@ struct FollowScript : Script {
 
     std::unique_ptr<Component> clone() const override { return std::make_unique<FollowScript>(*this); }
 
+    void fields(Fields& f) override {
+        f.add("target", target);
+        f.add("speed", speed);
+        f.add("distance", distance);
+    }
+
     void start() override {
         GameObject* found = find(target);
         if (found) player = found->getComponent<PlayerScript>();

@@ -1,0 +1,31 @@
+name: root
+objects:
+  - name: camera                 # the game's camera, used while playing
+    position: [0, 1, 10]
+    rotation: [-5.7, 0, 0]       # slightly down, towards the middle
+    components:
+      - Camera: { main: true }
+
+  - name: carA
+    object: assets/objects/car.gobj
+    position: [-2, 0, 0]
+    components:                  # extra, only on this car
+      - Follow: { target: carB }
+
+  - name: carB
+    object: assets/objects/car.gobj
+    position: [2, 0, 0]
+    components:
+      - Player
+
+canvas:
+  - name: carBox                 # a whole scene in a box on the window
+    position: [0.53, 0.53]
+    size: [200, 200]
+    scene: assets/scenes/garage.scn
+
+  - name: meshBox                # a 3D component directly on it, no scene needed
+    position: [0.02, 0.03]
+    size: [150, 150]
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }

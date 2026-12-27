@@ -12,6 +12,13 @@ struct CameraComponent : Component {
 
     std::unique_ptr<Component> clone() const override { return std::make_unique<CameraComponent>(*this); }
 
+    void fields(Fields& f) override {
+        f.add("fov", fov);
+        f.add("nearPlane", nearPlane);
+        f.add("farPlane", farPlane);
+        f.add("main", main);
+    }
+
     // world = where the camera is, its parents included
     glm::mat4 view(const glm::mat4& world) const;
     glm::mat4 projection(float aspect) const;

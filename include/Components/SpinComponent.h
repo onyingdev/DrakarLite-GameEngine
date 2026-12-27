@@ -8,6 +8,8 @@ struct SpinComponent : Component {
 
     std::unique_ptr<Component> clone() const override { return std::make_unique<SpinComponent>(*this); }
 
+    void fields(Fields& f) override { f.add("speed", speed); }
+
     void update(float dt) override {
         if (auto* object = dynamic_cast<GameObject*>(owner))
             object->transform.rotation.y += speed * dt;

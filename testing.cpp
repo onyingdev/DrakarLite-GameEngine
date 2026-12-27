@@ -8,6 +8,10 @@
 #include <stdexcept>
 #include <cmath>     // std::sin
 #include <filesystem>
+#include <algorithm>  // std::find
+#include <functional>
+#include <map>
+#include <set>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -35,6 +39,10 @@
 //input testing
 #include "Core/Services/GLFWKeyboard.h"
 #include "Core/Services/GLFWMouse.h"
+
+//scene file testing
+#include <ryml.hpp>
+#include <ryml_std.hpp>   // std::string for ryml
 
 //script testing
 #include "Core/engine.h"
@@ -193,6 +201,392 @@ void testFileChanges() {
 }
 
 
+// ---------------- objects and scenes from files
+
+// the names files use for components: "Spin" -> makes a SpinComponent
+struct ComponentTypes {
+    std::map<std::string, std::function<std::unique_ptr<Component>()>> makers;
+
+    //   types.add<SpinComponent>("Spin");
+    template<typename T>
+    void add(const std::string& name) {
+        makers[name] = [] { return std::make_unique<T>(); };
+    }
+};
+
+// mistakes in a file never stop the engine: it says what is wrong and goes on without that part
+void complain(const std::string& where, const std::string& what) {
+    std::cerr << "[Scenes] " << where << ": " << what << "\n";
+}
+
+std::string text(ryml::csubstr s) {
+    return s.len > 0 ? std::string(s.str, s.len) : "";
+}
+
+// ----- one value from the file into ours. False if it isn't that kind of value, and then ours stays as it was
+
+bool convert(ryml::ConstNodeRef node, std::string& out) {
+    if (!node.has_val()) return false;
+    out = text(node.val());
+    return true;
+}
+
+bool convert(ryml::ConstNodeRef node, bool& out) {
+    std::string word;
+    if (!convert(node, word) || (word != "true" && word != "false")) return false;
+    out = word == "true";
+    return true;
+}
+
+bool convert(ryml::ConstNodeRef node, float& out) {
+    std::string word;
+    if (!convert(node, word)) return false;
+    std::istringstream in(word);
+    float number;
+    if (!(in >> number) || !(in >> std::ws).eof()) return false;   // eof: "50abc" isn't a number
+    out = number;
+    return true;
+}
+
+// [x, y] or [x, y, z]
+template<int N>
+bool convert(ryml::ConstNodeRef node, glm::vec<N, float>& out) {
+    if (!node.is_seq() || node.num_children() != N) return false;
+    glm::vec<N, float> numbers;
+    int i = 0;
+    for (ryml::ConstNodeRef child : node.children())
+        if (!convert(child, numbers[i++])) return false;
+    out = numbers;
+    return true;
+}
+
+// looks up "name:" and puts its value in out. Not written in the file = out keeps its default
+template<typename T>
+void readValue(ryml::ConstNodeRef node, const std::string& name, T& out, const std::string& where) {
+    if (!node.is_map()) return;
+    ryml::ConstNodeRef value = node.find_child(ryml::to_csubstr(name));
+    if (value.invalid() || (value.has_val() && value.val_is_null())) return;
+    if (!convert(value, out)) complain(where, "\"" + name + "\" has the wrong kind of value, kept the default");
+}
+
+// the lines under "name:", for example under "children:". Empty if it isn't written
+std::vector<ryml::ConstNodeRef> readList(ryml::ConstNodeRef node, const std::string& name, const std::string& where) {
+    std::vector<ryml::ConstNodeRef> lines;
+    if (!node.is_map()) return lines;
+    ryml::ConstNodeRef list = node.find_child(ryml::to_csubstr(name));
+    if (list.invalid() || (list.has_val() && list.val_is_null())) return lines;
+    if (!list.is_seq()) complain(where, "\"" + name + "\" must be a list, each line starting with -");
+    else for (ryml::ConstNodeRef line : list.children()) lines.push_back(line);
+    return lines;
+}
+
+// catches typing mistakes: "postion" would otherwise just do nothing
+void checkNames(ryml::ConstNodeRef node, const std::vector<std::string>& known, const std::string& where) {
+    if (!node.is_map()) {
+        complain(where, "expected lines like \"name: value\"");
+        return;
+    }
+    for (ryml::ConstNodeRef child : node.children()) {
+        const std::string name = text(child.key());
+        if (std::find(known.begin(), known.end(), name) == known.end()) complain(where, "doesn't know \"" + name + "\"");
+    }
+}
+
+// fills in a component's values from the file
+struct FieldReader : Fields {
+    ryml::ConstNodeRef node;            // { speed: 50 }
+    std::string where;
+    std::vector<std::string> names;     // everything the component has, for checkNames
+
+    void add(const std::string& name, float& value) override       { names.push_back(name); readValue(node, name, value, where); }
+    void add(const std::string& name, bool& value) override        { names.push_back(name); readValue(node, name, value, where); }
+    void add(const std::string& name, std::string& value) override { names.push_back(name); readValue(node, name, value, where); }
+};
+
+// loads .gobj and .scn files. Asking for the same file twice gives the same one back, so it's shared, never copied
+struct SceneFiles {
+    FileManager& files;
+    ComponentTypes types;
+    std::map<std::string, std::shared_ptr<GameObject>> objects;   // everything loaded so far, by path
+    std::map<std::string, std::shared_ptr<Scene>> scenes;
+    std::map<std::string, std::unique_ptr<IModel>> models;        // clear it before the window closes, they live on the graphics card
+    std::set<std::string> loading;                                // files we are in the middle of, to notice one that contains itself
+
+    explicit SceneFiles(FileManager& f) : files(f) {
+        // without this rapidyaml closes the whole program on a mistake in a file. open() catches these
+        ryml::Callbacks callbacks;
+        callbacks.set_error_basic([](ryml::csubstr message, const ryml::ErrorDataBasic&, void*) {
+            throw std::runtime_error(text(message));
+        });
+        callbacks.set_error_parse([](ryml::csubstr message, const ryml::ErrorDataParse& error, void*) {
+            throw std::runtime_error("line " + std::to_string(error.ymlloc.line) + ": " + text(message));
+        });
+        callbacks.set_error_visit([](ryml::csubstr message, const ryml::ErrorDataVisit&, void*) {
+            throw std::runtime_error(text(message));
+        });
+        ryml::set_callbacks(callbacks);
+    }
+
+    // null if the file isn't there or can't be read. user = the file that asks for this one, so files.usedBy knows
+    //   auto car = scenes.loadObject("assets/objects/car.gobj");
+    std::shared_ptr<GameObject> loadObject(const std::string& file, const std::string& user = "") {
+        const std::string path = FileManager::clean(file);
+        if (!user.empty()) files.records[user].uses.insert(path);
+        if (objects.contains(path)) return objects[path];
+
+        ryml::Tree tree;
+        if (!open(path, tree)) return nullptr;
+        std::shared_ptr<GameObject> object = readObject(tree.crootref(), path);
+        loading.erase(path);
+
+        // each placed object has its own place, so one in the file would only move things twice
+        const Transform3D none;
+        if (object->transform.matrix() != none.matrix()) {
+            complain(path, "position, rotation and scale belong where the object is placed, ignored here");
+            object->transform = none;
+        }
+        if (object->name.empty()) object->name = std::filesystem::path(path).stem().string();
+        objects[path] = object;
+        return object;
+    }
+
+    //   world.root = scenes.loadScene("assets/scenes/root.scn");
+    std::shared_ptr<Scene> loadScene(const std::string& file, const std::string& user = "") {
+        const std::string path = FileManager::clean(file);
+        if (!user.empty()) files.records[user].uses.insert(path);
+        if (scenes.contains(path)) return scenes[path];
+
+        ryml::Tree tree;
+        if (!open(path, tree)) return nullptr;
+        ryml::ConstNodeRef node = tree.crootref();
+        checkNames(node, { "name", "objects", "canvas" }, path);
+
+        auto scene = std::make_shared<Scene>();
+        scene->name = std::filesystem::path(path).stem().string();
+        readValue(node, "name", scene->name, path);
+        for (ryml::ConstNodeRef line : readList(node, "objects", path)) scene->gameObjects.push_back(readObject(line, path));
+        for (ryml::ConstNodeRef line : readList(node, "canvas", path))  scene->canvasObjects.push_back(readCanvas(line, path));
+        loading.erase(path);
+
+        scenes[path] = scene;
+        return scene;
+    }
+
+    // one model per file, however many objects show it
+    const IModel* loadModel(const std::string& file, const std::string& user) {
+        const std::string path = FileManager::clean(file);
+        files.records[user].uses.insert(path);
+        if (!models.contains(path)) {
+            ModelData data = gltf::Load(files, path);
+            if (data.valid) models[path] = std::make_unique<GLModel>(data);
+            else            models[path] = nullptr;   // remembered too, so it isn't tried again for every object
+        }
+        return models[path].get();
+    }
+
+    // ----- inside, only the functions above need these
+
+    // reads the file into tree and adds it to loading. False if that didn't work
+    bool open(const std::string& path, ryml::Tree& tree) {
+        if (loading.contains(path)) {
+            complain(path, "contains itself, left out the second time");
+            return false;
+        }
+        std::string bytes;
+        if (!files.read(path, bytes)) return false;   // it already says why
+
+        try {
+            ryml::parse_in_arena(ryml::to_csubstr(path), ryml::to_csubstr(bytes), &tree);
+        } catch (const std::exception& error) {
+            complain(path, error.what());
+            return false;
+        }
+        loading.insert(path);
+        return true;
+    }
+
+    std::unique_ptr<GameObject> readObject(ryml::ConstNodeRef node, const std::string& path) {
+        auto object = std::make_unique<GameObject>();
+        readValue(node, "name", object->name, path);
+        const std::string where = object->name.empty() ? path : path + ", " + object->name;
+        checkNames(node, { "name", "object", "scene", "position", "rotation", "scale", "components", "children" }, where);
+
+        readValue(node, "position", object->transform.position, where);
+        readValue(node, "rotation", object->transform.rotation, where);
+        readValue(node, "scale",    object->transform.scale, where);
+
+        std::string file;
+        readValue(node, "object", file, where);
+        if (!file.empty()) object->source = loadObject(file, path);
+        if (object->source && object->name.empty()) object->name = object->source->name;
+
+        readShared(node, *object, path, where);
+        for (ryml::ConstNodeRef line : readList(node, "children", where)) object->children.push_back(readObject(line, path));
+        return object;
+    }
+
+    std::unique_ptr<CanvasObject> readCanvas(ryml::ConstNodeRef node, const std::string& path) {
+        auto object = std::make_unique<CanvasObject>();
+        readValue(node, "name", object->name, path);
+        const std::string where = object->name.empty() ? path : path + ", " + object->name;
+        checkNames(node, { "name", "scene", "position", "size", "rotation", "components", "children" }, where);
+
+        readValue(node, "position", object->transform.position, where);
+        readValue(node, "size",     object->transform.size, where);
+        readValue(node, "rotation", object->transform.rotation, where);
+
+        readShared(node, *object, path, where);
+        for (ryml::ConstNodeRef line : readList(node, "children", where)) object->children.push_back(readCanvas(line, path));
+        return object;
+    }
+
+    // what both object types have: a nested scene and components
+    void readShared(ryml::ConstNodeRef node, Object& object, const std::string& path, const std::string& where) {
+        std::string file;
+        readValue(node, "scene", file, where);
+        if (!file.empty()) object.scene = loadScene(file, path);
+
+        for (ryml::ConstNodeRef line : readList(node, "components", where)) {
+            // "- Spin: { speed: 50 }", or just "- Spin" to keep every default
+            ryml::ConstNodeRef values = line;
+            std::string type;
+            if (line.is_map() && line.num_children() == 1) {
+                values = line.first_child();
+                type = text(values.key());
+            } else if (!convert(line, type)) {
+                complain(where, "a component must look like \"- Spin: { speed: 50 }\"");
+                continue;
+            }
+            if (!types.makers.contains(type)) {
+                complain(where, "there is no component called \"" + type + "\"");
+                continue;
+            }
+
+            std::unique_ptr<Component> component = types.makers[type]();
+            component->owner = &object;
+
+            FieldReader reader;
+            reader.node = values;
+            reader.where = where + ", " + type;
+            component->fields(reader);
+            if (values.is_map()) checkNames(values, reader.names, reader.where);
+            else if (values.is_seq() || (values.has_key() && !values.val_is_null()))
+                complain(reader.where, "values must look like { speed: 50 }");
+
+            if (auto* mesh = dynamic_cast<MeshComponent*>(component.get()))
+                if (!mesh->modelPath.empty()) mesh->model = loadModel(mesh->modelPath, path);
+
+            object.components.push_back(std::move(component));
+        }
+    }
+};
+
+void addComponentTypes(ComponentTypes& types) {
+    types.add<CameraComponent>("Camera");
+    types.add<HealthComponent>("Health");
+    types.add<MeshComponent>("Mesh");
+    types.add<SpinComponent>("Spin");
+    types.add<PlayControls>("PlayControls");
+    types.add<ViewportCamera>("ViewportCamera");
+    types.add<FollowScript>("Follow");
+    types.add<PlayerScript>("Player");
+}
+
+// needs the window, because models go to the graphics card. Its files go in the system's temporary folder
+void testSceneFiles() {
+    std::cout << "---- objects and scenes\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_scenes";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    FileManager files;
+    files.addSource("assets", "assets");
+    files.addSource("test", folder.string(), true);
+    files.scan();
+    SceneFiles scenes(files);
+    addComponentTypes(scenes.types);
+
+    files.write("test/car.gobj", R"(
+components:
+  - Mesh: { model: assets/models/Cube/Cube.gltf }
+  - Spin
+  - Health: { health: 80 }
+children:
+  - name: lamp
+    position: [0, 1, 2]
+)");
+    files.write("test/level.scn", R"(
+objects:
+  - name: carA
+    object: test/car.gobj
+    position: [-2, 0, 0]
+    components:
+      - Camera: { fov: 60, main: true }
+  - name: carB
+    object: test\car.gobj
+canvas:
+  - name: box
+    size: [200, 100]
+)");
+
+    auto level = scenes.loadScene("test/level.scn");
+    check("the scene loads", level && level->gameObjects.size() == 2 && level->canvasObjects.size() == 1);
+    if (!level || level->gameObjects.size() != 2 || level->canvasObjects.size() != 1) return;   // nothing left to look at
+
+    GameObject& carA = *level->gameObjects[0];
+    GameObject& carB = *level->gameObjects[1];
+    check("name and position", carA.name == "carA" && carA.transform.position == glm::vec3(-2.0f, 0.0f, 0.0f));
+    check("not written = the default", carB.transform.scale == glm::vec3(1.0f) && level->name == "level");
+    check("canvas size", level->canvasObjects[0]->transform.size == glm::vec2(200.0f, 100.0f));
+    check("both cars share one car.gobj", carA.source && carA.source == carB.source);
+    check("loading it again gives the same one", scenes.loadObject("test/car.gobj") == carA.source);
+    check("the scene is known to use car.gobj", files.usedBy("test/car.gobj") == std::vector<std::string>{ "test/level.scn" });
+
+    if (carA.source) {
+        auto* health = carA.source->getComponent<HealthComponent>();
+        auto* mesh   = carA.source->getComponent<MeshComponent>();
+        check("the car has its components", health && health->health == 80.0f && mesh && mesh->model);
+
+        // what play does
+        auto live = level->makeLive();
+        GameObject* liveA = live->find("carA");
+        GameObject* liveB = live->find("carB");
+        auto* healthA = liveA->getComponent<HealthComponent>();
+        auto* healthB = liveB->getComponent<HealthComponent>();
+        check("playing: file parts and extras on one object", healthA && liveA->getComponent<CameraComponent>());
+        check("the extra is only on carA", !liveB->getComponent<CameraComponent>());
+        check("the lamp belongs to carA", liveA->children.size() == 1 && liveA->children[0]->parent == liveA);
+        if (healthA && healthB && health) {
+            healthA->health = 5.0f;
+            check("damage to carA stays on carA", healthB->health == 80.0f && health->health == 80.0f);
+        }
+    }
+
+    std::cout << "[Scenes] and [Files] messages from here on are meant to be there:\n";
+    files.write("test/broken.scn", "objects: [ { name: carA }");
+    check("a broken file gives nothing, no crash", !scenes.loadScene("test/broken.scn"));
+    check("a missing file too", !scenes.loadObject("test/nothing.gobj"));
+
+    files.write("test/typos.gobj", R"(
+postion: [1, 2, 3]
+components:
+  - Spinn: { speed: 5 }
+  - Spin: { speed: fast }
+  - Health: { heatlh: 5 }
+)");
+    auto typos = scenes.loadObject("test/typos.gobj");
+    check("typing mistakes are skipped", typos && typos->components.size() == 2
+                                         && typos->getComponent<SpinComponent>()->speed == 50.0f);
+
+    files.write("test/loop.gobj", "children:\n  - name: again\n    object: test/loop.gobj\n");
+    auto loop = scenes.loadObject("test/loop.gobj");
+    check("a file inside itself stops", loop && loop->children.size() == 1 && !loop->children[0]->source);
+
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
+}
+
+
 float vertices[] = {
         0.5f,  0.5f, 0.0f,  // top right
         0.5f, -0.5f, 0.0f,  // bottom right
@@ -304,8 +698,7 @@ int main() {
     files.addSource("assets", "assets", true);
     files.scan();
 
-    ModelData data = gltf::Load(files, "assets/models/Cube/Cube.gltf");
-    auto model = std::make_unique<GLModel>(data);
+    testSceneFiles();   // has its own FileManager
 
 
 // -------------------- shaders
@@ -351,75 +744,20 @@ int main() {
     World& world = engine.world();
     InputManager& input = engine.input();
 
-    // ---------------- scene test: one car scene (the recipe), placed three times
-    auto car = std::make_shared<Scene>();
-    car->name = "car";
+    // ---------------- scene test: everything comes from files now
+    SceneFiles scenes(files);
+    addComponentTypes(scenes.types);
 
-    auto body = std::make_unique<GameObject>();
-    body->name = "body";
-    body->addComponent<MeshComponent>()->model = model.get();
-    body->addComponent<SpinComponent>();
-    body->addComponent<HealthComponent>();
-    car->gameObjects.push_back(std::move(body));
-
-    world.root = std::make_shared<Scene>();
-    world.root->name = "root";
-
-    // the game's camera, used while playing
-    auto camera = std::make_unique<GameObject>();
-    camera->name = "camera";
-    camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
-    camera->addComponent<CameraComponent>()->main = true;
-    world.root->gameObjects.push_back(std::move(camera));
-
-    auto carA = std::make_unique<GameObject>();
-    carA->name = "carA";
-    carA->transform.position.x = -2.0f;
-    carA->scene = car;
-    carA->addComponent<FollowScript>()->target = "carB";
-    world.root->gameObjects.push_back(std::move(carA));
-
-    auto carB = std::make_unique<GameObject>();
-    carB->name = "carB";
-    carB->transform.position.x = 2.0f;
-    carB->scene = car;
-    carB->addComponent<PlayerScript>();
-    world.root->gameObjects.push_back(std::move(carB));
-
-    // the same car again, this time in a box on the window
-    auto carBox = std::make_unique<CanvasObject>();
-    carBox->name = "carBox";
-    carBox->transform.position = glm::vec2(0.53f, 0.53f);
-    carBox->transform.size = glm::vec2(200.0f);
-    carBox->scene = car;
-    world.root->canvasObjects.push_back(std::move(carBox));
-
-    // a canvas object with a 3D component directly on it, no scene needed
-    auto meshBox = std::make_unique<CanvasObject>();
-    meshBox->name = "meshBox";
-    meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
-    meshBox->transform.size = glm::vec2(150.0f);
-    meshBox->addComponent<MeshComponent>()->model = model.get();
-    world.root->canvasObjects.push_back(std::move(meshBox));
-
-    // the engine scripts sit on objects too, in their own scene
-    auto playControls = std::make_unique<GameObject>();
-    playControls->name = "playControls";
-    playControls->addComponent<PlayControls>();
-
-    // the editor's camera, used while stopped. Starts at the same place as the game's
-    auto viewport = std::make_unique<GameObject>();
-    viewport->name = "viewport";
-    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    viewport->transform.rotation.x = -5.7f;
-    viewport->addComponent<CameraComponent>();
-    viewport->addComponent<ViewportCamera>();
-
-    world.tools = std::make_shared<Scene>();
-    world.tools->name = "tools";
-    world.tools->gameObjects.push_back(std::move(playControls));
-    world.tools->gameObjects.push_back(std::move(viewport));
+    world.root = scenes.loadScene("assets/scenes/root.scn");
+    auto tools = scenes.loadScene("assets/scenes/tools.scn");
+    if (!world.root || !tools || !findCamera(*tools).camera) {
+        std::cerr << "root.scn and tools.scn must load, and tools.scn needs a camera\n";
+        scenes.models.clear();
+        shader.reset();
+        glfwTerminate();
+        return -1;
+    }
+    world.tools = tools->makeLive();   // engine scripts always run, so they need their own copy right away
     world.tools->start();
 
     // ---------------- input test
@@ -508,23 +846,27 @@ int main() {
 
         world.update(dt);   // the scripts do the rest
 
-        // on play, damage carA only: carB and the recipe must stay at 100
-        // the names can be changed in the inspector now, so they may not be found
+        // on play, damage carA only: carB and the file must stay at 100
+        // the names can be changed in the inspector and the files, so they may not be found
         GameObject* liveA = world.live ? world.live->find("carA") : nullptr;
         GameObject* liveB = world.live ? world.live->find("carB") : nullptr;
-        if (input.pressed("Play") && liveA && liveB && car->find("body")) {
-            auto* healthA = liveA->scene->find("body")->getComponent<HealthComponent>();
-            auto* healthB = liveB->scene->find("body")->getComponent<HealthComponent>();
-            auto* recipe  = car->find("body")->getComponent<HealthComponent>();
-            healthA->health -= 25.0f;
-            std::cout << "carA " << healthA->health << ", carB " << healthB->health
-                      << ", recipe " << recipe->health << "\n";
+        auto car = scenes.loadObject("assets/objects/car.gobj");   // already loaded, so this only looks it up
+        if (input.pressed("Play") && liveA && liveB && car) {
+            auto* healthA = liveA->getComponent<HealthComponent>();
+            auto* healthB = liveB->getComponent<HealthComponent>();
+            auto* recipe  = car->getComponent<HealthComponent>();
+            if (healthA && healthB && recipe) {
+                healthA->health -= 25.0f;
+                std::cout << "carA " << healthA->health << ", carB " << healthB->health
+                          << ", car.gobj " << recipe->health << "\n";
+            }
         }
 
         Scene& scene = world.active();
 
         // playing: the game's camera. Stopped: the editor's
-        const FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
+        FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
+        if (!eye.camera) eye = findCamera(*world.tools);   // the game's scene has none
         shader->setMat4("projection", eye.camera->projection(800.0f / 600.0f));
         shader->setMat4("view", eye.camera->view(eye.world));
         shader->setInt("texture_diffuse", 0);
@@ -599,7 +941,7 @@ int main() {
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 
-    model.reset(); //cleaning model data
+    scenes.models.clear(); //cleaning model data
     shader.reset();
 
     glfwTerminate();
