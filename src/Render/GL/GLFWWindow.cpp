@@ -1,6 +1,8 @@
 #include "Render/GL/GLFWWindow.h"
 
 #include <stdexcept>
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
 #include "Core/Services/GLFWKeyboard.h"
 #include "Core/Services/GLFWMouse.h"
 
@@ -47,6 +49,17 @@ std::vector<std::unique_ptr<IInputDevice>> GLFWWindow::createInputDevices() {
     devices.push_back(std::make_unique<GLFWKeyboard>(m_window));
     devices.push_back(std::move(mouse));
     return devices;
+}
+
+// true = ImGui adds its own callbacks. It passes everything on to ours, so the wheel still works
+void GLFWWindow::initUI()     { ImGui_ImplGlfw_InitForOpenGL(m_window, true); }
+void GLFWWindow::beginUI()    { ImGui_ImplGlfw_NewFrame(); }
+void GLFWWindow::shutdownUI() { ImGui_ImplGlfw_Shutdown(); }
+
+void GLFWWindow::drawDetachedUI() {
+    ImGui::UpdatePlatformWindows();
+    ImGui::RenderPlatformWindowsDefault();
+    glfwMakeContextCurrent(m_window);   // the detached windows took it
 }
 
 GLLoaderFn GLFWWindow::glLoader() const {

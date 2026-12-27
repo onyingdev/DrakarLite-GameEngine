@@ -15,4 +15,5 @@ struct GLFWKeyboard : IInputDevice {
     void  update() override;
     float value(const std::string& control) const override;
     bool  has(const std::string& control) const override;
+    bool  connected() const override;   // false while the editor uses it
 };

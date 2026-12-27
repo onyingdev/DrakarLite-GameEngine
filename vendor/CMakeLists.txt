@@ -37,7 +37,8 @@ add_subdirectory(rapidyaml SYSTEM)                 # target: ryml
 
 # Dear ImGUI + GLFW/Opengl3D backends
 set(IMGUI_DIR imgui-docking)
-add_library(imgui STATIC
+# shared for the same reason as GLFW: it remembers its windows, and the engine, programs and scripts must see the same ones
+add_library(imgui SHARED
     ${IMGUI_DIR}/imgui.cpp
     ${IMGUI_DIR}/imgui_draw.cpp
     ${IMGUI_DIR}/imgui_tables.cpp
@@ -48,6 +49,10 @@ add_library(imgui STATIC
 )
 target_include_directories(imgui SYSTEM PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
 target_link_libraries(imgui PUBLIC glfw)
+target_link_libraries(imgui PRIVATE ${CMAKE_DL_LIBS})   # it loads OpenGL by itself, needs dlopen on Linux
+if(WIN32)
+    target_link_libraries(imgui PRIVATE imm32)          # typing in Asian languages
+endif()
 
 # ImGuizmo
 add_library(imguizmo STATIC ImGuizmo-1.10/src/ImGuizmo.cpp)

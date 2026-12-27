@@ -27,6 +27,10 @@ add_library(DrakarEngine SHARED
     src/Core/Scene/Scene.cpp
     src/Core/Services/GLFWKeyboard.cpp
     src/Core/Services/GLFWMouse.cpp
+    src/Editor/Editor.cpp
+    src/Editor/Panels/InspectorPanel.cpp
+    src/Editor/Panels/SceneTreePanel.cpp
+    src/Editor/Panels/StatsPanel.cpp
     src/Render/GL/GLFWWindow.cpp
     src/Render/GL/OpenGLRenderer.cpp
     src/Render/GL/GLModel.cpp
@@ -35,7 +39,7 @@ add_library(DrakarEngine SHARED
 )
 target_include_directories(DrakarEngine PUBLIC include)
 target_include_directories(DrakarEngine PUBLIC assets)   # game scripts: "scripts/PlayerScript.h"
-target_link_libraries(DrakarEngine PUBLIC glad glfw glm)
+target_link_libraries(DrakarEngine PUBLIC glad glfw glm imgui)
 target_link_libraries(DrakarEngine PRIVATE tinygltf)
 target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)
 
