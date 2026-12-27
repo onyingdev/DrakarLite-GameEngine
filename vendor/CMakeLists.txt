@@ -34,6 +34,8 @@ target_link_libraries(tinygltf INTERFACE nlohmann_json stb)
 # rapidyaml
 set(RYML_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(rapidyaml SYSTEM)                 # target: ryml
+# they end up inside the engine's shared library, Linux only allows that with this on
+set_target_properties(ryml c4core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Dear ImGUI + GLFW/Opengl3D backends
 set(IMGUI_DIR imgui-docking)

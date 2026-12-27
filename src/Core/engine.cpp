@@ -14,30 +14,20 @@
 #include "Render/API/IWindow.h"
 #include "Render/GL/GLFWWindow.h"
 
-//model loading
-#include "Render/API/IModel.h"
-#include "Render/Assets/ModelData.h"
-#include "Render/Assets/GLTFLoader.h"
-#include "Render/GL/GLmodel.h"
-
 // shaders
 #include "Render/API/IShader.h"
 #include "Render/GL/GLShader.h"
 
 //components
 #include "Components/CameraComponent.h"
-#include "Components/MeshComponent.h"
-#include "Components/SpinComponent.h"
 
 //editor
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
 
-//scripts
-#include "Core/Assets/Scripts/PlayControls.h"
-#include "Core/Assets/Scripts/ViewportCamera.h"
-#include "scripts/FollowScript.h"     // game scripts, only for the test scene
+//game scripts
+#include "scripts/FollowScript.h"
 #include "scripts/PlayerScript.h"
 
 // kept here and not in the header, so there is only ever one
@@ -99,79 +89,18 @@ void Engine::init() {
     m_input.bind("Gameplay", "Grow",   { { "MouseWheel" } });
     m_input.bind("Gameplay", "Reset",  { { "LeftCtrl", "R" } });
 
-    //TODO: decouple for a custom shader loader interface and models too
+    //TODO: decouple for a custom shader loader interface
     m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
-    ModelData data = gltf::Load(m_files, "assets/models/911/porsche.gltf");
-    model = std::make_unique<GLModel>(data);
 
-    //test scene, remove once scenes load from files: one car scene, placed twice
-    auto car = std::make_shared<Scene>();
-    car->name = "car";
+    // game scripts the scene files may use. Later the compiled scripts add themselves
+    m_scenes.types.add<FollowScript>("Follow");
+    m_scenes.types.add<PlayerScript>("Player");
 
-    auto body = std::make_unique<GameObject>();
-    body->name = "body";
-    body->addComponent<MeshComponent>()->model = model.get();
-    body->addComponent<SpinComponent>();
-    car->gameObjects.push_back(std::move(body));
+    m_world.root = m_scenes.loadScene("assets/scenes/root.scn");
+    auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
+    if (!m_world.root || !tools) throw std::runtime_error("[Engine] root.scn and tools.scn must load, see the messages above");
 
-    m_world.root = std::make_shared<Scene>();
-    m_world.root->name = "root";
-
-    // the camera is an object like any other: move or turn the object to move the view
-    auto camera = std::make_unique<GameObject>();
-    camera->name = "camera";
-    camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
-    camera->addComponent<CameraComponent>()->main = true;
-    m_world.root->gameObjects.push_back(std::move(camera));
-
-    auto carA = std::make_unique<GameObject>();
-    carA->name = "carA";
-    carA->transform.position.x = -2.0f;
-    carA->scene = car;
-    carA->addComponent<FollowScript>()->target = "carB";
-    m_world.root->gameObjects.push_back(std::move(carA));
-
-    auto carB = std::make_unique<GameObject>();
-    carB->name = "carB";
-    carB->transform.position.x = 2.0f;
-    carB->scene = car;
-    carB->addComponent<PlayerScript>();
-    m_world.root->gameObjects.push_back(std::move(carB));
-
-    // the same car in a box on the window
-    auto carBox = std::make_unique<CanvasObject>();
-    carBox->name = "carBox";
-    carBox->transform.position = glm::vec2(0.8f, 0.03f);   // top-right corner
-    carBox->transform.size = glm::vec2(200.0f);
-    carBox->scene = car;
-    m_world.root->canvasObjects.push_back(std::move(carBox));
-
-    // a canvas object with a 3D component directly on it, no scene needed
-    auto meshBox = std::make_unique<CanvasObject>();
-    meshBox->name = "meshBox";
-    meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
-    meshBox->transform.size = glm::vec2(150.0f);
-    meshBox->addComponent<MeshComponent>()->model = model.get();
-    m_world.root->canvasObjects.push_back(std::move(meshBox));
-
-    // the engine scripts sit on objects too, in their own scene
-    auto playControls = std::make_unique<GameObject>();
-    playControls->name = "playControls";
-    playControls->addComponent<PlayControls>();
-
-    // the editor's camera, used while stopped. Starts at the same place as the game's
-    auto viewport = std::make_unique<GameObject>();
-    viewport->name = "viewport";
-    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    viewport->transform.rotation.x = -5.7f;
-    viewport->addComponent<CameraComponent>();
-    viewport->addComponent<ViewportCamera>();
-
-    m_world.tools = std::make_shared<Scene>();
-    m_world.tools->name = "tools";
-    m_world.tools->gameObjects.push_back(std::move(playControls));
-    m_world.tools->gameObjects.push_back(std::move(viewport));
+    m_world.tools = tools->makeLive();   // engine scripts always run, so they need their own copy right away
     m_world.tools->start();
 
     m_world.play();   // no editor yet, so the game starts right away
@@ -275,10 +204,12 @@ void Engine::frame() {
 void Engine::shutdown() {
     //clears and resets everthing, shaders, scenes, objects, camera and shutsdown jobs
     //unload scenes from memory, for now simply turn it off
-    m_world.live.reset();   // the world goes first: its components point to the model
+    m_world.live.reset();   // the world goes first: its components point to the models
     m_world.root.reset();
     m_world.tools.reset();
-    model.reset(); //model cleanup
+    m_scenes.scenes.clear();
+    m_scenes.objects.clear();
+    m_scenes.models.clear(); // while the window still exists
     m_shader.reset();
     if (!m_window) return;
 

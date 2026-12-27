@@ -26,6 +26,7 @@ add_library(DrakarEngine SHARED
     src/Core/engine.cpp
     src/Core/Scene/Object.cpp
     src/Core/Scene/Scene.cpp
+    src/Core/Scene/SceneFiles.cpp
     src/Core/Services/GLFWKeyboard.cpp
     src/Core/Services/GLFWMouse.cpp
     src/Editor/Editor.cpp
@@ -41,14 +42,13 @@ add_library(DrakarEngine SHARED
 target_include_directories(DrakarEngine PUBLIC include)
 target_include_directories(DrakarEngine PUBLIC assets)   # game scripts: "scripts/PlayerScript.h"
 target_link_libraries(DrakarEngine PUBLIC glad glfw glm imgui)
-target_link_libraries(DrakarEngine PRIVATE tinygltf)
+target_link_libraries(DrakarEngine PRIVATE tinygltf ryml)
 target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)
 
 # testing executable
 add_executable(Testing testing.cpp)
 target_link_libraries(Testing PRIVATE glfw glad)
 target_link_libraries(Testing PRIVATE DrakarEngine)
-target_link_libraries(Testing PRIVATE ryml)   # reads .gobj and .scn files, moves to the engine with the loader
 
 add_custom_command(TARGET Testing POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory

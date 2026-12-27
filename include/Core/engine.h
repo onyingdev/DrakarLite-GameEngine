@@ -10,13 +10,13 @@
 #include "Core/Config/EngineSettings.h"
 #include "Core/FileManager.h"
 #include "Core/InputManager.h"
+#include "Core/Scene/SceneFiles.h"
 #include "Core/Scene/World.h"
 #include "Editor/Editor.h"
 
 // only named here, engine.cpp includes them. So a script can include this file without OpenGL or GLFW
 class IRenderer;
 class IShader;
-class IModel;
 
 //the original engine feature different engine modes depending of release or development
 
@@ -41,14 +41,11 @@ public:
 
     FileManager&  files()    { return m_files; }
     InputManager& input()    { return m_input; }
+    SceneFiles&   scenes()   { return m_scenes; }
     World&        world()    { return m_world; }
     Editor&       editor()   { return m_editor; }
     IWindow&      window()   { return *m_window; }
     IRenderer&    renderer() { return *m_renderer; }
-
-    //to test model loading on engine.h
-        //ModelData data = gltf::Load(m_files, "assets/models/Cube/Cube.gltf");
-        //auto model = std::make_unique<GLModel>(data);
 
 // ----------------- functions
 
@@ -102,11 +99,11 @@ private:
     std::unique_ptr<IRenderer>      m_renderer;
     InputManager                    m_input;   // after the window, its devices read from it
 
-    //testing shader and models
+    //testing shader
     std::unique_ptr<IShader>      m_shader;
-    std::unique_ptr<IModel>      model;
 
-    World m_world;   // after the model, so it's also destroyed before it
+    SceneFiles m_scenes{m_files};   // loaded objects, scenes and models
+    World m_world;                  // after the scenes: its components point to their models
     Editor m_editor;
 
 // ------------- factory creator functions
