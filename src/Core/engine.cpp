@@ -26,10 +26,6 @@
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
 
-//game scripts
-#include "scripts/FollowScript.h"
-#include "scripts/PlayerScript.h"
-
 // kept here and not in the header, so there is only ever one
 static Engine* s_instance = nullptr;
 
@@ -91,10 +87,6 @@ void Engine::init() {
 
     //TODO: decouple for a custom shader loader interface
     m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
-
-    // game scripts the scene files may use. Later the compiled scripts add themselves
-    m_scenes.types.add<FollowScript>("Follow");
-    m_scenes.types.add<PlayerScript>("Player");
 
     m_world.root = m_scenes.loadScene("assets/scenes/root.scn");
     auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");

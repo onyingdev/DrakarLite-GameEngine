@@ -1,4 +1,5 @@
 #include "Components/CameraComponent.h"
+#include "Core/Scene/ComponentTypes.h"
 
 glm::mat4 CameraComponent::view(const glm::mat4& world) const
 {
@@ -38,3 +39,5 @@ FoundCamera findCamera(const Scene& scene)
     for (const auto& object : scene.gameObjects) searchObject(*object, glm::mat4(1.0f), found);
     return found;
 }
+
+REGISTER_COMPONENT(CameraComponent, "Camera");

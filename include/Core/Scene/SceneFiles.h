@@ -5,7 +5,6 @@
 #include <set>
 #include <string>
 #include "Core/FileManager.h"
-#include "Core/Scene/ComponentTypes.h"
 #include "Core/Scene/Scene.h"
 #include "Render/API/IModel.h"
 
@@ -16,7 +15,6 @@ namespace c4::yml { class ConstNodeRef; class Tree; }
 // a mistake in a file never stops the engine: it says what is wrong and goes on without that part
 struct SceneFiles {
     FileManager& files;
-    ComponentTypes types;                                         // the engine's own are in it, a game adds its scripts
     std::map<std::string, std::shared_ptr<GameObject>> objects;   // everything loaded so far, by path
     std::map<std::string, std::shared_ptr<Scene>> scenes;
     std::map<std::string, std::unique_ptr<IModel>> models;        // clear it before the window closes, they live on the graphics card

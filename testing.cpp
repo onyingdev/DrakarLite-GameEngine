@@ -37,14 +37,11 @@
 #include "Core/Services/GLFWMouse.h"
 
 //scene file testing
+#include "Core/Scene/ComponentTypes.h"
 #include "Core/Scene/SceneFiles.h"
 
 //script testing
 #include "Core/engine.h"
-#include "Core/Assets/Scripts/PlayControls.h"
-#include "Core/Assets/Scripts/ViewportCamera.h"
-#include "scripts/FollowScript.h"
-#include "scripts/PlayerScript.h"
 
 //editor testing
 #include <imgui.h>
@@ -210,6 +207,12 @@ void testSceneFiles() {
     files.addSource("test", folder.string(), true);
     files.scan();
     SceneFiles scenes(files);
+
+    std::cout << "components that registered themselves:";
+    for (const auto& [name, make] : allComponents().makers) std::cout << " " << name;
+    std::cout << "\n";
+    check("the engine's components are in the list", allComponents().makers.contains("Spin") && allComponents().makers.contains("PlayControls"));
+    check("the game's scripts too", allComponents().makers.contains("Player") && allComponents().makers.contains("Follow"));
 
     files.write("test/car.gobj", R"(
 components:
@@ -451,8 +454,6 @@ int main() {
 
     // ---------------- scene test: everything comes from files now
     SceneFiles& scenes = engine.scenes();
-    scenes.types.add<FollowScript>("Follow");
-    scenes.types.add<PlayerScript>("Player");
 
     world.root = scenes.loadScene("assets/scenes/root.scn");
     auto tools = scenes.loadScene("assets/scenes/tools.scn");

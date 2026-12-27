@@ -1,7 +1,6 @@
-#pragma once
-
 #include <iostream>
 #include "Core/Components/Script.h"
+#include "Core/Scene/ComponentTypes.h"
 #include "scripts/PlayerScript.h"
 
 // walks after the player and jumps along
@@ -36,3 +35,5 @@ struct FollowScript : Script {
         position.y = player->jumpHeight;
     }
 };
+
+REGISTER_COMPONENT(FollowScript, "Follow");

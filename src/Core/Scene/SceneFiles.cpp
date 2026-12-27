@@ -11,15 +11,8 @@
 
 #include "Render/Assets/GLTFLoader.h"
 #include "Render/GL/GLmodel.h"
-
-// everything it can make by name
-#include "Components/CameraComponent.h"
-#include "Components/HealthComponent.h"
 #include "Components/MeshComponent.h"
-#include "Components/SpinComponent.h"
-#include "Core/Assets/Scripts/MouseTurn.h"
-#include "Core/Assets/Scripts/PlayControls.h"
-#include "Core/Assets/Scripts/ViewportCamera.h"
+#include "Core/Scene/ComponentTypes.h"
 
 // ----------------- reading values, only used in this file
 
@@ -127,15 +120,6 @@ SceneFiles::SceneFiles(FileManager& f) : files(f) {
         throw std::runtime_error(text(message));
     });
     ryml::set_callbacks(callbacks);
-
-    // the engine's own components. Game scripts are added from outside: engine.scenes().types.add<PlayerScript>("Player")
-    types.add<CameraComponent>("Camera");
-    types.add<HealthComponent>("Health");
-    types.add<MeshComponent>("Mesh");
-    types.add<SpinComponent>("Spin");
-    types.add<MouseTurn>("MouseTurn");
-    types.add<PlayControls>("PlayControls");
-    types.add<ViewportCamera>("ViewportCamera");
 }
 
 std::shared_ptr<GameObject> SceneFiles::loadObject(const std::string& file, const std::string& user) {
@@ -260,12 +244,12 @@ void SceneFiles::readShared(ryml::ConstNodeRef node, Object& object, const std::
             complain(where, "a component must look like \"- Spin: { speed: 50 }\"");
             continue;
         }
-        if (!types.makers.contains(type)) {
+        if (!allComponents().makers.contains(type)) {
             complain(where, "there is no component called \"" + type + "\"");
             continue;
         }
 
-        std::unique_ptr<Component> component = types.makers[type]();
+        std::unique_ptr<Component> component = allComponents().makers[type]();
         component->owner = &object;
 
         FieldReader reader;
