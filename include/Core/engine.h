@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include "Core/Config/EngineSettings.h"
+#include "Core/FileManager.h"
 #include "Core/InputManager.h"
 #include "Core/Scene/World.h"
 
@@ -37,13 +38,14 @@ public:
     // only valid while the engine exists, and window and renderer only after init
     static Engine& instance();
 
+    FileManager&  files()    { return m_files; }
     InputManager& input()    { return m_input; }
     World&        world()    { return m_world; }
     IWindow&      window()   { return *m_window; }
     IRenderer&    renderer() { return *m_renderer; }
 
     //to test model loading on engine.h
-        //ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
+        //ModelData data = gltf::Load(m_files, "assets/models/Cube/Cube.gltf");
         //auto model = std::make_unique<GLModel>(data);
 
 // ----------------- functions
@@ -93,6 +95,7 @@ private:
     bool  m_cursorCaptured = true;
 
     //managers
+    FileManager                     m_files;   // first, the others load their files through it
     std::unique_ptr<IWindow>         m_window;
     std::unique_ptr<IRenderer>      m_renderer;
     InputManager                    m_input;   // after the window, its devices read from it

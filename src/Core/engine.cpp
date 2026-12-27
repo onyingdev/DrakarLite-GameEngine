@@ -43,9 +43,13 @@ Engine::~Engine() { shutdown(); if (s_instance == this) s_instance = nullptr; }
 Engine& Engine::instance() { return *s_instance; }
 
 void Engine::init() {
-    //here goes vfs mounting
-    //load config core
     std::cout << "[Engine starting]" << std::endl;
+
+    // before anything loads a file. Later mods are added after it, so theirs win
+    m_files.addSource("assets", "assets", true);
+    m_files.scan();
+
+    //load config core
     //read engine settings and other debug settings
 
     //build window
@@ -81,8 +85,8 @@ void Engine::init() {
     m_input.bind("Gameplay", "Reset",  { { "LeftCtrl", "R" } });
 
     //TODO: decouple for a custom shader loader interface and models too
-    m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
-    ModelData data = gltf::Load("assets/models/911/porsche.gltf");
+    m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
+    ModelData data = gltf::Load(m_files, "assets/models/911/porsche.gltf");
     model = std::make_unique<GLModel>(data);
 
     //test scene, remove once scenes load from files: one car scene, placed twice

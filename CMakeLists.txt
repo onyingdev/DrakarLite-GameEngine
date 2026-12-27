@@ -21,6 +21,7 @@ add_subdirectory(vendor)
 # shared (.dll / .so), so the programs and later the compiled scripts all use the same engine
 add_library(DrakarEngine SHARED
     src/Components/CameraComponent.cpp
+    src/Core/FileManager.cpp
     src/Core/InputManager.cpp
     src/Core/engine.cpp
     src/Core/Scene/Item.cpp

@@ -7,6 +7,7 @@
 #include <vector>
 #include <stdexcept>
 #include <cmath>     // std::sin
+#include <filesystem>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -20,6 +21,9 @@
 #include "Render/Assets/GLTFLoader.h"
 #include "Render/GL/GLmodel.h"
 #include "Render/GL/GLShader.h"
+
+//file manager testing
+#include "Core/FileManager.h"
 
 //gameobject testing
 #include "Core/Scene/World.h"
@@ -38,13 +42,6 @@
 #include "Core/Assets/Scripts/ViewportCamera.h"
 #include "scripts/FollowScript.h"
 #include "scripts/PlayerScript.h"
-
-//file manager testing
-#include <algorithm>   // std::replace
-#include <cstdint>
-#include <filesystem>
-#include <map>
-#include <set>
 
 void framebuffer_size_callback(GLFWwindow* window, int width, int height)
 {
@@ -71,246 +68,12 @@ struct FakePad : IInputDevice {
 };
 
 
-// ---------------- file manager prototype
-
-// a named folder. "assets/models/x.gltf" is looked for in the source called "assets"
-struct FileSource {
-    std::string name;
-    std::filesystem::path folder;   // where it really is on disk
-    bool writable = false;
-};
-
-// everything known about one file
-struct FileRecord {
-    std::filesystem::path disk;     // the real file
-    std::uintmax_t size = 0;
-    std::filesystem::file_time_type modified;
-    int  reads   = 0;               // times it was asked for
-    bool missing = true;            // until a scan finds it
-    std::set<std::string> uses;     // files it asked for: Cube.gltf -> Cube.bin, textures
-};
-
-// every file goes through here, so the records always know about it
-struct FileManager {
-    std::vector<FileSource> sources;             // the last one added wins, so a mod can replace a file
-    std::map<std::string, FileRecord> records;   // "assets/models/x.gltf" -> its record
-
-    // tells the manager where files live. Once per folder when the engine starts, then call scan
-    //   files.addSource("assets", "assets", true);   // true = we may change files in it
-    //   files.addSource("assets", "mods/snow");      // a mod: its files replace ours, read-only
-    void addSource(const std::string& name, const std::string& folder, bool writable = false) {
-        sources.push_back({ clean(name), clean(folder), writable });
-    }
-
-    // looks through every source and updates the records. After addSource, or when files changed outside the engine
-    // write, move and remove already call it
-    //   files.scan();
-    void scan() {
-        for (auto& [path, record] : records) record.missing = true;
-
-        for (const FileSource& source : sources) {
-            std::error_code error;
-            std::filesystem::recursive_directory_iterator it(source.folder, error), end;
-            for (; !error && it != end; it.increment(error)) {
-                std::error_code fileError;   // a file can disappear while we look at it
-                if (!it->is_regular_file(fileError)) continue;
-
-                const std::string inside = it->path().lexically_relative(source.folder).generic_string();
-                FileRecord& record = records[source.name + "/" + inside];
-                record.disk     = it->path();
-                record.size     = it->file_size(fileError);
-                record.modified = it->last_write_time(fileError);
-                record.missing  = false;
-            }
-            if (error) std::cout << "[Files] cannot look in " << source.folder.string() << ": " << error.message() << "\n";
-        }
-
-        // forget deleted files, but keep the ones something asked for: those are worth showing
-        std::erase_if(records, [](const auto& entry) { return entry.second.missing && entry.second.reads == 0; });
-    }
-
-    // loads a whole file into out, text or binary. False when it isn't there, so always check it
-    // user = the file that needs this one, leave it out when no file does
-    //   std::string text;
-    //   if (!files.read("assets/shaders/basic.fs", text)) return;
-    //   files.read("assets/models/Cube/Cube.bin", bytes, "assets/models/Cube/Cube.gltf");
-    bool read(const std::string& path, std::string& out, const std::string& user = "") {
-        const std::string name = clean(path);
-
-        auto asking = records.find(clean(user));
-        if (asking != records.end()) asking->second.uses.insert(name);
-
-        if (!records.contains(name)) scan();   // maybe it's new. Only once: after this it has a record
-
-        FileRecord& record = records[name];
-        record.reads++;
-        if (record.missing) {
-            std::cout << "[Files] not found: " << name << "\n";
-            return false;
-        }
-
-        std::ifstream file(record.disk, std::ios::binary | std::ios::ate);   // ate = start at the end, to know the size
-        if (!file) {
-            std::cout << "[Files] cannot open: " << name << "\n";
-            return false;
-        }
-        out.resize((size_t)file.tellg());
-        file.seekg(0);
-        file.read(out.data(), (std::streamsize)out.size());
-        return (bool)file;
-    }
-
-    // saves a file, new or existing. Makes the folders too. For scenes, settings and save games
-    //   files.write("assets/scenes/level1.scene", text);
-    // writes a second file first, then swaps it in. So a crash halfway never leaves a broken file
-    bool write(const std::string& path, const std::string& bytes) {
-        const std::string name = clean(path);
-        const std::filesystem::path disk = writePath(name);
-        if (disk.empty()) {
-            std::cout << "[Files] not allowed to write: " << name << "\n";
-            return false;
-        }
-
-        std::error_code error;
-        std::filesystem::create_directories(disk.parent_path(), error);
-
-        std::filesystem::path temp = disk;
-        temp += ".tmp";
-        std::ofstream file(temp, std::ios::binary);
-        file.write(bytes.data(), (std::streamsize)bytes.size());
-        file.close();   // before the swap: Windows can't rename an open file
-        if (file) std::filesystem::rename(temp, disk, error);
-        if (!file || error) {
-            std::cout << "[Files] cannot write: " << name << "\n";
-            std::filesystem::remove(temp, error);
-            return false;
-        }
-        scan();
-        return true;
-    }
-
-    // moves or renames one file. Never replaces another file. For the files panel
-    //   files.move("assets/car.png", "assets/textures/car.png");   // move
-    //   files.move("assets/car.png", "assets/taxi.png");           // rename
-    bool move(const std::string& from, const std::string& to) {
-        const std::string oldName = clean(from);
-        const std::string newName = clean(to);
-        const std::filesystem::path disk = writePath(newName);
-        if (!canChange(oldName) || disk.empty()) {
-            std::cout << "[Files] not allowed to move: " << oldName << " -> " << newName << "\n";
-            return false;
-        }
-
-        // on Windows note.txt and Note.txt are the same file, changing only the capitals is fine
-        const std::filesystem::path oldDisk = records[oldName].disk;
-        std::error_code error;
-        const bool taken = exists(newName) || std::filesystem::exists(disk, error);
-        if (taken && !std::filesystem::equivalent(oldDisk, disk, error)) {
-            std::cout << "[Files] already exists: " << newName << "\n";
-            return false;
-        }
-
-        std::filesystem::create_directories(disk.parent_path(), error);
-        std::filesystem::rename(oldDisk, disk, error);
-        if (error) {
-            std::cout << "[Files] cannot move: " << oldName << ": " << error.message() << "\n";
-            return false;
-        }
-
-        // these files still have the old path written inside them
-        for (const std::string& user : usedBy(oldName))
-            std::cout << "[Files] " << user << " still points to " << oldName << "\n";
-
-        const FileRecord old = records[oldName];
-        records.erase(oldName);
-        scan();
-        records[newName].reads = old.reads;
-        records[newName].uses  = old.uses;
-        return true;
-    }
-
-    // deletes one file, for good. The editor should ask first, and can show usedBy in the question
-    //   files.remove("assets/old.png");
-    bool remove(const std::string& path) {
-        const std::string name = clean(path);
-        std::error_code error;
-        if (!canChange(name) || !std::filesystem::remove(records[name].disk, error)) {
-            std::cout << "[Files] cannot remove: " << name << "\n";
-            return false;
-        }
-        records.erase(name);
-        scan();   // an older source can have the same file, then that one is back
-        return true;
-    }
-
-    // is the file there? Only looks in the records, so it's quick and doesn't count as a read
-    //   if (files.exists("user/save1.yaml")) showContinueButton();
-    bool exists(const std::string& path) const {
-        auto it = records.find(clean(path));
-        return it != records.end() && !it->second.missing;
-    }
-
-    // what is directly in a folder, to draw a files panel. Folders inside it end with /
-    //   for (const std::string& path : files.list("assets/models")) ...   // "assets/models/Cube/"
-    std::vector<std::string> list(const std::string& folder) const {
-        std::string start = clean(folder);
-        if (!start.ends_with("/")) start += "/";
-
-        std::vector<std::string> found;
-        for (const auto& [path, record] : records) {
-            if (record.missing || !path.starts_with(start)) continue;
-            const size_t slash = path.find('/', start.size());
-            const std::string child = slash == std::string::npos ? path : path.substr(0, slash + 1);
-            if (found.empty() || found.back() != child) found.push_back(child);   // records are sorted, repeats sit together
-        }
-        return found;
-    }
-
-    // which files need this one, to warn before a move or remove. Only knows files read since the start
-    //   files.usedBy("assets/models/Cube/Cube.bin");   // { "assets/models/Cube/Cube.gltf" }
-    std::vector<std::string> usedBy(const std::string& path) const {
-        const std::string name = clean(path);
-        std::vector<std::string> found;
-        for (const auto& [user, record] : records)
-            if (record.uses.contains(name)) found.push_back(user);
-        return found;
-    }
-
-    // ----- inside, only the functions above need these
-
-    // where a file goes on disk. Empty when no writable source has that name, so ../ can't leave the folder
-    //   writePath("assets/a.png")   // the real path, ready to open
-    std::filesystem::path writePath(const std::string& name) const {
-        for (size_t i = sources.size(); i-- > 0; ) {   // the last one added wins
-            const std::string start = sources[i].name + "/";
-            if (sources[i].writable && name.starts_with(start) && name.size() > start.size())
-                return sources[i].folder.generic_string() + "/" + name.substr(start.size());
-        }
-        return {};
-    }
-
-    // asked by move and remove before they touch anything
-    // false for a missing file, and for one that comes from a read-only source like a mod
-    bool canChange(const std::string& name) const {
-        std::error_code error;
-        return exists(name) && std::filesystem::equivalent(records.at(name).disk, writePath(name), error);
-    }
-
-    // Windows accepts / and \, Linux only /. So everything becomes / before it's looked up or opened
-    // every function calls it first, so callers can write a path either way
-    // one spelling per file: "assets\\models/../x.png" -> "assets/x.png"
-    static std::string clean(const std::string& path) {
-        std::string s = path;
-        std::replace(s.begin(), s.end(), '\\', '/');   // Linux doesn't see \ as a separator
-        return std::filesystem::path(s).lexically_normal().generic_string();
-    }
-};
+// ---------------- file manager tests
 
 void check(const std::string& what, bool ok) {
     std::cout << (ok ? "  ok      " : "  FAILED  ") << what << "\n";
 }
 
-// reads the Cube's files the way the loader will. The real loader and shader still open files themselves until the split
 void testFiles() {
     std::cout << "---- file manager\n";
     const std::string cube   = "assets/models/Cube/Cube.gltf";
@@ -327,16 +90,8 @@ void testFiles() {
     check("knows files nobody read yet", files.exists(cube) && files.records[cube].reads == 0);
     check("list shows folders", !files.list("assets").empty() && files.list("assets").front() == "assets/models/");
 
-    // read the .gltf, then every file it names
-    std::string text;
-    check("reads the .gltf", files.read(cube, text));
-    size_t at = 0;
-    while ((at = text.find("\"uri\"", at)) != std::string::npos) {
-        const size_t start = text.find('"', at + 5) + 1;
-        const size_t end   = text.find('"', start);
-        files.read("assets/models/Cube/" + text.substr(start, end - start), bytes, cube);
-        at = end;
-    }
+    // the loader asks for the .bin and the textures by itself
+    check("loads the Cube", gltf::Load(files, cube).valid);
     std::cout << "Cube.gltf uses:\n";
     for (const std::string& path : files.records[cube].uses) std::cout << "  " << path << "\n";
 
@@ -492,10 +247,6 @@ unsigned int buildProgram(const std::vector<std::string>& paths,
 }
 
 int main() {
-    //TODO: we need to improve this path and variables. A better architecture would be a global VFS
-    //a VFS that you call file_name.type and it returns it. Not matter where it is (as long as the folder is registered), 
-    //no need for writing path
-
     testFiles();
     testFileChanges();
 
@@ -537,7 +288,13 @@ int main() {
 
     glEnable(GL_DEPTH_TEST);
 
-    ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
+    // scripts reach the managers and the world through the engine. init() isn't called, so it opens no window
+    Engine engine;
+    FileManager& files = engine.files();
+    files.addSource("assets", "assets", true);
+    files.scan();
+
+    ModelData data = gltf::Load(files, "assets/models/Cube/Cube.gltf");
     auto model = std::make_unique<GLModel>(data);
 
 
@@ -548,7 +305,7 @@ int main() {
 
     // unsigned int shaderProgram = buildProgram(paths, kinds);
 
-    auto shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
+    auto shader = std::make_unique<GLShader>(files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
 
 // ----------------- set up vertex and buffers data
 
@@ -581,8 +338,6 @@ int main() {
 
 
 
-    // scripts reach the input and the world through the engine. init() isn't called, so it opens no window
-    Engine engine;
     World& world = engine.world();
     InputManager& input = engine.input();
 

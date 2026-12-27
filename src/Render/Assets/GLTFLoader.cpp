@@ -3,6 +3,7 @@
 #define TINYGLTF_NO_STB_IMAGE_WRITE
 #include <tiny_gltf.h>
 
+#include "Core/FileManager.h"
 #include "Render/Assets/GLTFLoader.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -24,7 +25,7 @@ bool isGLTF(const std::string& path)
     return ext == ".gltf" || ext == ".glb";
 }
 
-ModelData Load(const std::string& path)
+ModelData Load(FileManager& files, const std::string& path)
 {
     ModelData model;
 
@@ -40,6 +41,21 @@ ModelData Load(const std::string& path)
     tinygltf::Model gltf;
     std::string err;
     std::string warn;
+
+    // tinygltf opens the .bin and the textures itself. Send all its reading through files, so the records know
+    tinygltf::FsCallbacks disk{};
+    disk.ReadWholeFile = [&](std::vector<unsigned char>* out, std::string*, const std::string& name, void*) {
+        std::string bytes;
+        if (!files.read(name, bytes, name == path ? "" : path)) return false;   // the model is the one asking
+        out->assign(bytes.begin(), bytes.end());
+        return true;
+    };
+    // tinygltf wants all five. It checks these two before reading: say yes, so a missing file reaches read and is recorded
+    disk.FileExists         = [](const std::string&, void*) { return true; };
+    disk.GetFileSizeInBytes = [](size_t* size, std::string*, const std::string&, void*) { *size = 0; return true; };
+    disk.ExpandFilePath     = [](const std::string& name, void*) { return name; };
+    disk.WriteWholeFile     = [](std::string*, const std::string&, const std::vector<unsigned char>&, void*) { return false; };
+    loader.SetFsCallbacks(disk);
 
     const bool ok = (ext == ".glb") ? loader.LoadBinaryFromFile(&gltf, &err, &warn, path)
                                     : loader.LoadASCIIFromFile(&gltf, &err, &warn, path);
