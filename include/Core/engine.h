@@ -11,6 +11,7 @@
 #include "Core/FileManager.h"
 #include "Core/InputManager.h"
 #include "Core/Scene/World.h"
+#include "Editor/Editor.h"
 
 // only named here, engine.cpp includes them. So a script can include this file without OpenGL or GLFW
 class IRenderer;
@@ -41,6 +42,7 @@ public:
     FileManager&  files()    { return m_files; }
     InputManager& input()    { return m_input; }
     World&        world()    { return m_world; }
+    Editor&       editor()   { return m_editor; }
     IWindow&      window()   { return *m_window; }
     IRenderer&    renderer() { return *m_renderer; }
 
@@ -105,6 +107,7 @@ private:
     std::unique_ptr<IModel>      model;
 
     World m_world;   // after the model, so it's also destroyed before it
+    Editor m_editor;
 
 // ------------- factory creator functions
 
