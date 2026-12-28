@@ -28,6 +28,7 @@ add_library(DrakarEngine SHARED
     ${ENGINE_COMPONENTS}
     src/Core/FileManager.cpp
     src/Core/InputManager.cpp
+    src/Core/Yaml.cpp
     src/Core/engine.cpp
     src/Core/Scene/ComponentTypes.cpp
     src/Core/Scene/Object.cpp
@@ -60,10 +61,11 @@ target_link_libraries(GameScripts PRIVATE DrakarEngine)
 add_executable(Testing testing.cpp)
 target_link_libraries(Testing PRIVATE glfw glad)
 target_link_libraries(Testing PRIVATE DrakarEngine GameScripts)
+target_link_libraries(Testing PRIVATE ryml)   # to try out new YAML files here, keep it after the engine
 
 add_custom_command(TARGET Testing POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)
+            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)       
 
 add_executable(DrakarLite main.cpp)
 target_link_libraries(DrakarLite PRIVATE DrakarEngine GameScripts)

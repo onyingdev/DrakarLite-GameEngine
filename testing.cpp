@@ -1,62 +1,40 @@
-// testing draft file. Following learnopenGL tutorial and Main Engine to test features and then decoupled slowly
+// where new features are tried out before they move into the engine
 
-#include <iostream>
-#include <fstream>   // std::ifstream
-#include <sstream>   // std::stringstream
-#include <string>    // std::string
-#include <vector>
-#include <stdexcept>
-#include <cmath>     // std::sin
+#include <cmath>
 #include <filesystem>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
-//using namespace std;
-
-//model testing
-#include <memory>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
-#include "Render/Assets/GLTFLoader.h"
-#include "Render/GL/GLmodel.h"
-#include "Render/GL/GLShader.h"
-
-//file manager testing
-#include "Core/FileManager.h"
-
-//gameobject testing
-#include "Core/Scene/World.h"
-#include "Components/CameraComponent.h"
-#include "Components/MeshComponent.h"
-#include "Components/SpinComponent.h"
-#include "Components/HealthComponent.h"
-
-//input testing
-#include "Core/Services/GLFWKeyboard.h"
-#include "Core/Services/GLFWMouse.h"
-
-//scene file testing
-#include "Core/Scene/ComponentTypes.h"
-#include "Core/Scene/SceneFiles.h"
-
-//script testing
-#include "Core/engine.h"
-
-//editor testing
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <ryml.hpp>
+#include <ryml_std.hpp>   // std::string for ryml
+
+#include "Components/CameraComponent.h"
+#include "Components/HealthComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SpinComponent.h"
+#include "Core/engine.h"
+#include "Core/FileManager.h"
+#include "Core/Scene/ComponentTypes.h"
+#include "Core/Scene/SceneFiles.h"
+#include "Core/Scene/World.h"
+#include "Core/Services/GLFWKeyboard.h"
+#include "Core/Services/GLFWMouse.h"
+#include "Core/Yaml.h"
 #include "Editor/Editor.h"
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
-
-void framebuffer_size_callback(GLFWwindow* window, int width, int height)
-{
-    glViewport(0, 0, width, height);
-}
-
+#include "Render/Assets/GLTFLoader.h"
+#include "Render/GL/GLShader.h"
 
 // a pretend gamepad with no GLFW in it, to test that any device fits. Turns its stick in a circle while plugged in
 struct FakePad : IInputDevice {
@@ -76,12 +54,11 @@ struct FakePad : IInputDevice {
     }
 };
 
-
-// ---------------- file manager tests
-
 void check(const std::string& what, bool ok) {
     std::cout << (ok ? "  ok      " : "  FAILED  ") << what << "\n";
 }
+
+// ---------------- file manager tests
 
 void testFiles() {
     std::cout << "---- file manager\n";
@@ -126,8 +103,9 @@ void testFiles() {
 
     // a second folder with the same name replaces files, like a mod
     const std::filesystem::path mod = std::filesystem::temp_directory_path() / "drakar_test_mod";
-    std::filesystem::create_directories(mod / "shaders");
-    std::ofstream(mod / "shaders" / "basic.fs") << "from the mod";
+    FileManager modFiles;   // the mod's maker, who may write in it
+    modFiles.addSource("mod", mod.string(), true);
+    modFiles.write("mod/shaders/basic.fs", "from the mod");
 
     files.addSource("assets", mod.string());
     files.scan();
@@ -177,7 +155,9 @@ void testFileChanges() {
                                         && files.read("test/user.txt", bytes) && bytes == "needs a.txt");
 
     // a mod replaces user.txt: we may look at the mod's file, not change it
-    std::ofstream(folder / "mod" / "user.txt") << "from the mod";
+    FileManager modFiles;   // the mod's maker, who may write in it
+    modFiles.addSource("mod", (folder / "mod").string(), true);
+    modFiles.write("mod/user.txt", "from the mod");
     files.addSource("test", (folder / "mod").string());
     files.scan();
     check("the mod's file can't be moved", !files.move("test/user.txt", "test/other.txt"));
@@ -192,6 +172,124 @@ void testFileChanges() {
     std::cout << "----\n";
 }
 
+// ---------------- YAML files
+
+void testYaml() {
+    std::cout << "---- yaml\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_yaml";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    FileManager files;
+    files.addSource("test", folder.string(), true);
+    files.write("test/good.yaml", "Gameplay:\n  Jump: Space\n");
+    files.write("test/broken.yaml", "Gameplay: [ Jump");
+
+    ryml::Tree tree;
+    check("a good file loads", loadYaml(files, "test/good.yaml", tree)
+                               && tree.crootref().has_child("Gameplay")
+                               && tree.crootref()["Gameplay"].has_child("Jump")
+                               && tree.crootref()["Gameplay"]["Jump"].val() == "Space");
+    check("reading it is recorded", files.records["test/good.yaml"].reads == 1);
+
+    std::cout << "the next two messages are meant to be there:\n";
+    check("a broken file is refused, no crash", !loadYaml(files, "test/broken.yaml", tree));
+    check("a missing file too", !loadYaml(files, "test/nothing.yaml", tree));
+
+    std::cout << "folder: " << folder.string() << "\n";
+    //std::cin.ignore();
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
+}
+
+//    input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
+//     input.bind("System", "Quit",      { { "Escape" } });
+//     input.bind("System", "Play",      { { "P" } });
+//     input.bind("System", "Pause",     { { "O" } });
+//     input.bind("System", "PlugPad",   { { "F1" } });
+
+//     // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
+//     input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+//     input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+//     input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
+//     input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
+//     input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
+//     input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
+//     input.bind("Viewport", "FlyFast", { { "LeftShift" } });
+
+//     input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
+//     input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
+//     input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
+//     input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
+//     input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
+//     input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
+//     input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
+//     input.bind("Gameplay", "Jump",    { { "Space" } });
+//     input.bind("Gameplay", "Jump",    { { "PadSouth" } });
+//     input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
+//     input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
+
+void testInputFile(InputManager& input) {
+    std::cout << "---- input file\n";
+    //add source folder from /app/Config
+    FileManager files;
+    files.addSource("config", "app/Config");   // name, folder sources comes from root
+    files.scan();
+
+    ryml::Tree tree;
+    if (!loadYaml(files, "config/input.yaml", tree)) {
+        std::cout << "[WARNING] No input file detected on /app/Config/input.yaml\n";
+        return;
+    }
+    if (!tree.crootref().has_child("actions")) return;
+
+    // each group: System, Viewport, Gameplay
+    for (ryml::ConstNodeRef group : tree.crootref()["actions"].children()) {
+        std::string groupName;
+        group >> ryml::key(groupName);       // "Gameplay"
+        if (!group.is_map()) {
+            std::cout << "[Input] " << groupName << " has no actions under it\n";
+            continue;
+        }
+
+        // each action in that group
+        for (ryml::ConstNodeRef action : group.children()) {
+            std::string actionName;
+            action >> ryml::key(actionName); // "Jump"
+
+            // several lines: Move, Look, Fly, Jump, Reset
+            if (action.is_seq()) {
+                for (ryml::ConstNodeRef line : action.children()) {
+                    if (!line.is_map() || !line.has_child("controls") || !line["controls"].is_seq()) {
+                        std::cout << "[Input] " << actionName << ": a line needs controls: [ ]\n";
+                        continue;
+                    }
+
+                    InputBinding binding;   // direction starts as (1, 0)
+                    for (ryml::ConstNodeRef child : line["controls"].children()) {
+                        std::string control;
+                        child >> control;
+                        binding.controls.push_back(control);
+                    }
+                    if (line.has_child("direction") && line["direction"].num_children() == 2) {
+                        line["direction"][0] >> binding.direction.x;
+                        line["direction"][1] >> binding.direction.y;
+                    }
+                    input.bind(groupName, actionName, binding);
+                }
+                continue;
+            }
+
+            // one key: "Quit: Escape"
+            if (!action.is_keyval()) continue;
+            std::string control;
+            action >> control;               // "Escape"
+            input.bind(groupName, actionName, { { control } });
+        }
+    }
+
+    std::cout << "---- \n";
+}
 
 // ---------------- objects and scenes from files
 
@@ -270,7 +368,7 @@ canvas:
         }
     }
 
-    std::cout << "[Scenes] and [Files] messages from here on are meant to be there:\n";
+    std::cout << "[Scenes], [Yaml] and [Files] messages from here on are meant to be there:\n";
     files.write("test/broken.scn", "objects: [ { name: carA }");
     check("a broken file gives nothing, no crash", !scenes.loadScene("test/broken.scn"));
     check("a missing file too", !scenes.loadObject("test/nothing.gobj"));
@@ -294,88 +392,22 @@ components:
     std::cout << "----\n";
 }
 
-
-float vertices[] = {
-        0.5f,  0.5f, 0.0f,  // top right
-        0.5f, -0.5f, 0.0f,  // bottom right
-    -0.5f, -0.5f, 0.0f,  // bottom left
-    -0.5f,  0.5f, 0.0f   // top left 
-};
-unsigned int indices[] = {  // note that we start from 0!
-    0, 1, 3,  // first Triangle
-    1, 2, 3   // second Triangle
-};
-
-//pass path, kinds (in order) and shaders holder as parameters
-unsigned int buildProgram(const std::vector<std::string>& paths,
-                          const std::vector<GLenum>& kinds)
-{
-    std::vector<unsigned int> shaders;   // local now, the caller never needs the parts
-
-    // compile each shader
-    for (size_t i = 0; i < paths.size(); i++) {
-        std::ifstream file(paths[i]);
-        if (!file.is_open()) {
-            std::cout << "Cannot open " << paths[i] << "\n";
-            exit(1); // for now
-        }
-        std::stringstream text;
-        text << file.rdbuf();
-        std::string code = text.str();
-        const char* src = code.c_str();
-
-        unsigned int shader = glCreateShader(kinds[i]);
-        glShaderSource(shader, 1, &src, nullptr);
-        glCompileShader(shader);
-
-        int ok; char log[512];
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (!ok) {
-            glGetShaderInfoLog(shader, 512, nullptr, log);
-            std::cout << paths[i] << ":\n" << log;
-            exit(1);
-        }
-        shaders.push_back(shader);
-    }
-
-    // link them into one program
-    unsigned int program = glCreateProgram();
-    for (unsigned int s : shaders) glAttachShader(program, s);
-    glLinkProgram(program);
-
-    int ok; char log[512];
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        glGetProgramInfoLog(program, 512, nullptr, log);
-        std::cout << "Link failed:\n" << log;
-        exit(1);
-    }
-
-    // the parts live inside the program now
-    for (unsigned int s : shaders) glDeleteShader(s);
-
-    return program;
-}
-
 int main() {
     testFiles();
     testFileChanges();
+    //testYaml();
 
-    // --------------- init
-
+    // ---------------- window
     if (!glfwInit()) {
         std::cout << "Failed to initialize GLFW" << std::endl;
-        glfwTerminate();
         return -1;
     }
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4); //working with OpenGL 4.6 decouple this
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);   // OpenGL 4.6
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    //glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE); //MAC OS, out of scope
-    //
-    GLFWwindow* window = glfwCreateWindow(800, 600, "DrakarLite", NULL, NULL);
-    if (window == NULL)
-    {
+
+    GLFWwindow* window = glfwCreateWindow(800, 600, "DrakarLite", nullptr, nullptr);
+    if (!window) {
         std::cout << "Failed to create GLFW window" << std::endl;
         glfwTerminate();
         return -1;
@@ -383,21 +415,13 @@ int main() {
     glfwMakeContextCurrent(window);
     glfwSwapInterval(0);   // no vsync, so the Stats panel shows the real speed
 
-
-    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
-    {
+    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
         std::cout << "Failed to initialize GLAD" << std::endl;
         glfwTerminate();
         return -1;
     }
 
-    glViewport(0, 0, 800, 600);
     glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
-    glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-
-
-    //testing model loader
-
     glEnable(GL_DEPTH_TEST);
 
     // scripts reach the managers and the world through the engine. init() isn't called, so it opens no window
@@ -408,51 +432,11 @@ int main() {
 
     testSceneFiles();   // has its own FileManager
 
-
-// -------------------- shaders
-
-    // std::vector<std::string> paths = { "assets/shaders/basic.vs", "assets/shaders/basic.fs" };
-    // std::vector<GLenum> kinds      = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }; //add more if using more types
-
-    // unsigned int shaderProgram = buildProgram(paths, kinds);
-
     auto shader = std::make_unique<GLShader>(files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
-
-// ----------------- set up vertex and buffers data
-
-
-    // unsigned int VBO, VAO, EBO;
-    // glGenVertexArrays(1, &VAO);
-    // glGenBuffers(1, &VBO);
-    // glGenBuffers(1, &EBO);
-    // // bind the Vertex Array Object first, then bind and set vertex buffer(s), and then configure vertex attributes(s).
-    // glBindVertexArray(VAO);
-
-    // glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    // glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-
-    // glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-    // glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
-
-    // glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-    // glEnableVertexAttribArray(0);
-
-    // // note that this is allowed, the call to glVertexAttribPointer registered VBO as the vertex attribute's bound vertex buffer object so afterwards we can safely unbind
-    // glBindBuffer(GL_ARRAY_BUFFER, 0); 
-
-    // // remember: do NOT unbind the EBO while a VAO is active as the bound element buffer object IS stored in the VAO; keep the EBO bound.
-    // //glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
-    // // You can unbind the VAO afterwards so other VAO calls won't accidentally modify this VAO, but this rarely happens. Modifying other
-    // // VAOs requires a call to glBindVertexArray anyways so we generally don't unbind VAOs (nor VBOs) when it's not directly necessary.
-    // glBindVertexArray(0); 
-
-
-
     World& world = engine.world();
     InputManager& input = engine.input();
 
-    // ---------------- scene test: everything comes from files now
+    // ---------------- scene test
     SceneFiles& scenes = engine.scenes();
 
     world.root = scenes.loadScene("assets/scenes/root.scn");
@@ -480,40 +464,43 @@ int main() {
 
     auto fakePad = std::make_unique<FakePad>();
     FakePad* pad = fakePad.get();   // only to plug it in and out below
+
+
     input.devices.push_back(std::move(fakePad));
+    testInputFile(input);
 
     input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
-    input.bind("System", "Quit",      { { "Escape" } });
-    input.bind("System", "Play",      { { "P" } });
-    input.bind("System", "Pause",     { { "O" } });
-    input.bind("System", "PlugPad",   { { "F1" } });
+    // input.bind("System", "Quit",      { { "Escape" } });
+    // input.bind("System", "Play",      { { "P" } });
+    // input.bind("System", "Pause",     { { "O" } });
+    // input.bind("System", "PlugPad",   { { "F1" } });
 
-    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
-    input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
-    input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
-    input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
-    input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
-    input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
-    input.bind("Viewport", "FlyFast", { { "LeftShift" } });
+    // // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
+    // input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
+    // input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
+    // input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
+    // input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
+    // input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
+    // input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
+    // input.bind("Viewport", "FlyFast", { { "LeftShift" } });
 
-    input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
-    input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
-    input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
-    input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
-    input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
-    input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
-    input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
-    input.bind("Gameplay", "Jump",    { { "Space" } });
-    input.bind("Gameplay", "Jump",    { { "PadSouth" } });
-    input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
-    input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
+    // input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
+    // input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
+    // input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
+    // input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
+    // input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
+    // input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
+    // input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
+    // input.bind("Gameplay", "Jump",    { { "Space" } });
+    // input.bind("Gameplay", "Jump",    { { "PadSouth" } });
+    // input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
+    // input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
 
-    std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
-              << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
-              << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
-              << "The left cube follows the right one and jumps along\n"
-              << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
+    // std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
+    //           << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
+    //           << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
+    //           << "The left cube follows the right one and jumps along\n"
+    //           << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
 
     // ---------------- editor test
     // after our own scroll callback: ImGui passes the wheel on to the callback that was there before
@@ -528,10 +515,10 @@ int main() {
     editor.addPanel<SceneTreePanel>();
     editor.addPanel<InspectorPanel>();
 
-    float lastTime  = (float)glfwGetTime();
+    // ---------------- every frame
+    float lastTime = (float)glfwGetTime();
 
-    while(!glfwWindowShouldClose(window))
-    {
+    while (!glfwWindowShouldClose(window)) {
         // the bottom layer follows the game, same as in Engine::frame
         if (world.live) input.open("Gameplay");
         else            input.close("Gameplay");
@@ -592,15 +579,6 @@ int main() {
             int x = (int)(object->transform.position.x * windowWidth);
             int y = windowHeight - (int)(object->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
 
-            // clear only this box, so the world can't cover it
-            //this clears a section of the screen
-            //glViewport(x, y, w, h);
-            // glScissor(x, y, w, h);
-            // glEnable(GL_SCISSOR_TEST);
-            // glClearColor(0.1f, 0.1f, 0.1f, 1.0f); 
-            // glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            // glDisable(GL_SCISSOR_TEST);
-
             // clear only this box's depth, so the world can't cover it
             glViewport(x, y, w, h);
             glScissor(x, y, w, h);
@@ -620,9 +598,8 @@ int main() {
             }
         }
 
-        // back to the full window for the next frame
+        // back to the full window for the next frame. Follows resizing too
         glViewport(0, 0, windowWidth, windowHeight);
-        glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
 
         // the editor goes over everything
         ImGui_ImplOpenGL3_NewFrame();
@@ -641,14 +618,13 @@ int main() {
         glfwPollEvents();
     }
 
-    //glDeleteVertexArrays(1, &VAO);
-    //glDeleteBuffers(1, &VBO);
-   // glDeleteBuffers(1, &EBO);
+    // ---------------- close
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 
-    scenes.models.clear(); //cleaning model data
+    // these live on the graphics card, so they go before the window
+    scenes.models.clear();
     shader.reset();
 
     glfwTerminate();

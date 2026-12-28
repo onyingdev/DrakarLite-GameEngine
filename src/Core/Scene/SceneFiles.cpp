@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <iostream>
 #include <sstream>
-#include <stdexcept>
 #include <vector>
 #include <ryml.hpp>
 #include <ryml_std.hpp>   // std::string for ryml
@@ -13,6 +12,7 @@
 #include "Render/GL/GLmodel.h"
 #include "Components/MeshComponent.h"
 #include "Core/Scene/ComponentTypes.h"
+#include "Core/Yaml.h"
 
 // ----------------- reading values, only used in this file
 
@@ -107,20 +107,7 @@ struct FieldReader : Fields {
 
 // ----------------- SceneFiles
 
-SceneFiles::SceneFiles(FileManager& f) : files(f) {
-    // without this rapidyaml closes the whole program on a mistake in a file. open() catches these
-    ryml::Callbacks callbacks;
-    callbacks.set_error_basic([](ryml::csubstr message, const ryml::ErrorDataBasic&, void*) {
-        throw std::runtime_error(text(message));
-    });
-    callbacks.set_error_parse([](ryml::csubstr message, const ryml::ErrorDataParse& error, void*) {
-        throw std::runtime_error("line " + std::to_string(error.ymlloc.line) + ": " + text(message));
-    });
-    callbacks.set_error_visit([](ryml::csubstr message, const ryml::ErrorDataVisit&, void*) {
-        throw std::runtime_error(text(message));
-    });
-    ryml::set_callbacks(callbacks);
-}
+SceneFiles::SceneFiles(FileManager& f) : files(f) {}
 
 std::shared_ptr<GameObject> SceneFiles::loadObject(const std::string& file, const std::string& user) {
     const std::string path = FileManager::clean(file);
@@ -180,15 +167,7 @@ bool SceneFiles::open(const std::string& path, ryml::Tree& tree) {
         complain(path, "contains itself, left out the second time");
         return false;
     }
-    std::string bytes;
-    if (!files.read(path, bytes)) return false;   // it already says why
-
-    try {
-        ryml::parse_in_arena(ryml::to_csubstr(path), ryml::to_csubstr(bytes), &tree);
-    } catch (const std::exception& error) {
-        complain(path, error.what());
-        return false;
-    }
+    if (!loadYaml(files, path, tree)) return false;   // it already says why
     loading.insert(path);
     return true;
 }
