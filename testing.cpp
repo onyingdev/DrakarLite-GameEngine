@@ -1,16 +1,22 @@
 // where new features are tried out before they move into the engine
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
+#include <random>
 #include <string>
+#include <typeindex>
 #include <vector>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
@@ -339,11 +345,314 @@ components:
     std::cout << "----\n";
 }
 
+// ---------------- entities (ECS)
+
+// a number, not an object. The data is in the pools below
+struct Entity {
+    std::uint32_t index      = 0;
+    std::uint32_t generation = 0;   // goes up when the index is used again, so an old Entity is noticed. 0 = no entity
+
+    bool operator==(const Entity&) const = default;
+};
+
+// lets EntityWorld remove an entity from every pool without knowing the types
+struct IPool {
+    virtual ~IPool() = default;
+    virtual void remove(std::uint32_t index) = 0;
+};
+
+// all the data of one type, packed without holes
+template<typename T>
+struct Pool : IPool {
+    std::vector<T>      values;
+    std::vector<Entity> owners;   // owners[i] has values[i]
+    std::vector<int>    places;   // where in values an entity's data is, by its index. -1 = it has none
+
+    // null if the entity has none
+    T* find(std::uint32_t index) {
+        if (index >= places.size() || places[index] == -1) return nullptr;
+        return &values[places[index]];
+    }
+
+    void set(Entity entity, const T& value) {
+        if (T* old = find(entity.index)) { *old = value; return; }
+        if (entity.index >= places.size()) places.resize(entity.index + 1, -1);
+        places[entity.index] = (int)values.size();
+        values.push_back(value);
+        owners.push_back(entity);
+    }
+
+    // the last one fills the gap
+    void remove(std::uint32_t index) override {
+        if (!find(index)) return;
+        const int place = places[index];
+        values[place] = values.back();
+        owners[place] = owners.back();
+        places[owners[place].index] = place;
+        places[index] = -1;   // after the line above: the removed one can be the last one itself
+        values.pop_back();
+        owners.pop_back();
+    }
+};
+
+struct EntityWorld {
+    std::vector<std::uint32_t> generations;   // the current one of every index
+    std::vector<std::uint32_t> freeIndices;   // to use again
+    std::vector<Entity> marked;               // destroyed, removed at the next flush
+    std::map<std::type_index, std::unique_ptr<IPool>> pools;   // one per data type, made when first used
+
+    template<typename T>
+    Pool<T>& pool() {
+        std::unique_ptr<IPool>& found = pools[std::type_index(typeid(T))];
+        if (!found) found = std::make_unique<Pool<T>>();
+        return static_cast<Pool<T>&>(*found);
+    }
+
+    bool alive(Entity entity) const {
+        return entity.index < generations.size() && generations[entity.index] == entity.generation;
+    }
+
+    int count() const { return (int)(generations.size() - freeIndices.size()); }
+
+    Entity create() {
+        if (freeIndices.empty()) {
+            generations.push_back(1);
+            return { (std::uint32_t)generations.size() - 1, 1 };
+        }
+        const std::uint32_t index = freeIndices.back();
+        freeIndices.pop_back();
+        return { index, generations[index] };
+    }
+
+    // only marks it: it stays until flush, so this is safe inside each
+    void destroy(Entity entity) { marked.push_back(entity); }
+
+    // really removes the marked ones. Once per frame, after the systems
+    void flush() {
+        for (Entity entity : marked) {
+            if (!alive(entity)) continue;   // marked twice
+            for (auto& [type, pool] : pools) pool->remove(entity.index);
+            generations[entity.index]++;
+            freeIndices.push_back(entity.index);
+        }
+        marked.clear();
+    }
+
+    // adding a type it already has replaces the value
+    // don't add or remove inside each: the pools would change while we go through them
+    template<typename T>
+    void add(Entity entity, const T& value) { if (alive(entity)) pool<T>().set(entity, value); }
+
+    template<typename T>
+    void remove(Entity entity) { if (alive(entity)) pool<T>().remove(entity.index); }
+
+    // null if it has none. Don't keep the pointer: the next add or remove can move the data
+    template<typename T>
+    T* get(Entity entity) { return alive(entity) ? pool<T>().find(entity.index) : nullptr; }
+
+    // calls the function for every entity that has all these types. Fastest with the rarest type first
+    //   entities.each<Velocity, Place>([&](Entity entity, Velocity& velocity, Place& place) { ... });
+    template<typename First, typename... Others, typename Function>
+    void each(Function function) {
+        // this inner function only gives the pools a name, so they are looked up once and not per entity
+        [&](Pool<First>& first, Pool<Others>&... others) {
+            for (std::size_t i = 0; i < first.values.size(); i++) {
+                const Entity entity = first.owners[i];
+                if ((others.find(entity.index) && ...))
+                    function(entity, first.values[i], *others.find(entity.index)...);
+            }
+        }(pool<First>(), pool<Others>()...);
+    }
+};
+
+// ---------------- entities: the data
+
+// one mesh drawn many times with one call. Only for this test: the engine's IModel can only draw one at a time
+// takes the first mesh of the file, enough for the cube
+struct InstancedModel {
+    GLuint  vao = 0, vertices = 0, indices = 0, matrices = 0, texture = 0;
+    GLsizei indexCount = 0;
+
+    explicit InstancedModel(const ModelData& data) {
+        if (data.meshes.empty()) return;   // the loader already said why
+        const MeshData& mesh = data.meshes[0];
+        indexCount = (GLsizei)mesh.indices.size();
+
+        glGenVertexArrays(1, &vao);
+        glBindVertexArray(vao);
+        glGenBuffers(1, &vertices);
+        glBindBuffer(GL_ARRAY_BUFFER, vertices);
+        glBufferData(GL_ARRAY_BUFFER, mesh.vertices.size() * sizeof(Vertex), mesh.vertices.data(), GL_STATIC_DRAW);
+        glGenBuffers(1, &indices);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(unsigned int), mesh.indices.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, Position));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)offsetof(Vertex, TexCoords));
+        glBindVertexArray(0);
+
+        glGenBuffers(1, &matrices);
+
+        if (mesh.textureIndices.empty()) return;
+        const TextureData& image = data.textures[mesh.textureIndices[0]];
+        if (image.pixels.empty() || image.channels < 3) return;
+        const bool alpha = image.channels == 4;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, alpha ? GL_SRGB8_ALPHA8 : GL_SRGB8, image.width, image.height, 0,
+                     alpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, image.pixels.data());
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+
+    ~InstancedModel() {
+        glDeleteTextures(1, &texture);   // OpenGL ignores a 0
+        glDeleteBuffers(1, &matrices);
+        glDeleteBuffers(1, &indices);
+        glDeleteBuffers(1, &vertices);
+        glDeleteVertexArrays(1, &vao);
+    }
+
+    InstancedModel(const InstancedModel&) = delete;
+    InstancedModel& operator=(const InstancedModel&) = delete;
+
+    // one copy per matrix
+    void draw(const std::vector<glm::mat4>& places) const {
+        if (!vao || places.empty()) return;
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, matrices);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, places.size() * sizeof(glm::mat4), places.data(), GL_STREAM_DRAW);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, matrices);   // binding = 0 in instanced.vs
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glBindVertexArray(vao);
+        glDrawElementsInstanced(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr, (GLsizei)places.size());
+        glBindVertexArray(0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+};
+
+// always in the world: entities have no parent
+struct Place {
+    glm::vec3 position{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};   // not angles like Transform3D: nobody types these in, and it's faster
+    glm::vec3 scale{1.0f};
+};
+struct Velocity { glm::vec3 value{0.0f}; };                            // units per second
+struct Spin     { glm::vec3 axis{0.0f, 1.0f, 0.0f}; float speed = 0.0f; };   // degrees per second. axis has length 1
+struct Model    { const InstancedModel* model = nullptr; };            // shared, the entity doesn't own it
+
+// ---------------- entities: the systems
+
+void moveSystem(EntityWorld& entities, float dt) {
+    entities.each<Velocity, Place>([&](Entity, Velocity& velocity, Place& place) {
+        place.position += velocity.value * dt;
+    });
+}
+
+void spinSystem(EntityWorld& entities, float dt) {
+    entities.each<Spin, Place>([&](Entity, Spin& spin, Place& place) {
+        place.rotation = glm::normalize(glm::angleAxis(glm::radians(spin.speed * dt), spin.axis) * place.rotation);
+    });
+}
+
+// one list of matrices per model, then one draw call per model
+void drawSystem(EntityWorld& entities) {
+    std::map<const InstancedModel*, std::vector<glm::mat4>> lists;
+    entities.each<Model, Place>([&](Entity, Model& model, Place& place) {
+        glm::mat4 matrix = glm::translate(glm::mat4(1.0f), place.position) * glm::mat4_cast(place.rotation);
+        lists[model.model].push_back(glm::scale(matrix, place.scale));
+    });
+    for (const auto& [model, matrices] : lists)
+        if (model) model->draw(matrices);
+}
+
+// ---------------- entities: the demo
+
+// the cubes fly around in this box, behind the cars
+const glm::vec3 boxMiddle(0.0f, 0.0f, -45.0f);
+const glm::vec3 boxHalf(35.0f, 20.0f, 25.0f);
+
+void spawnCubes(EntityWorld& entities, const InstancedModel* model, int amount) {
+    static std::mt19937 random;   // the same cubes on every run
+    std::uniform_real_distribution<float> range(-1.0f, 1.0f);
+
+    for (int i = 0; i < amount; i++) {
+        // one line each: inside glm::vec3( , , ) the compiler may pick the order, so Windows and Linux could differ
+        glm::vec3 position, velocity, axis;
+        for (int a = 0; a < 3; a++) position[a] = boxMiddle[a] + range(random) * boxHalf[a];
+        for (int a = 0; a < 3; a++) velocity[a] = range(random) * 5.0f;
+        for (int a = 0; a < 3; a++) axis[a]     = range(random);
+        axis.y += 2.0f;   // never zero, so it can be normalized
+
+        const Entity cube = entities.create();
+        entities.add(cube, Place{ .position = position, .scale = glm::vec3(0.2f) });
+        entities.add(cube, Velocity{ velocity });
+        entities.add(cube, Model{ model });
+        if (i % 2 == 0) entities.add(cube, Spin{ glm::normalize(axis), 90.0f });   // only half of them spin
+    }
+}
+
+// turns around at the walls of the box
+void bounceSystem(EntityWorld& entities) {
+    entities.each<Velocity, Place>([&](Entity, Velocity& velocity, Place& place) {
+        const glm::vec3 fromMiddle = place.position - boxMiddle;
+        for (int a = 0; a < 3; a++)
+            if (std::abs(fromMiddle[a]) > boxHalf[a] && fromMiddle[a] * velocity.value[a] > 0.0f)   // outside and still leaving
+                velocity.value[a] = -velocity.value[a];
+    });
+}
+
+void testEntities() {
+    std::cout << "---- entities\n";
+    EntityWorld entities;
+    const Entity a = entities.create();
+    const Entity b = entities.create();
+    const Entity c = entities.create();
+    for (Entity entity : { a, b, c }) entities.add(entity, Place{ .position = glm::vec3((float)entity.index) });
+    entities.add(a, Velocity{ glm::vec3(1.0f) });
+    entities.add(c, Velocity{ glm::vec3(2.0f) });
+
+    check("get finds the data", entities.get<Place>(b) && entities.get<Place>(b)->position.x == 1.0f);
+    check("no data of that type = null", !entities.get<Velocity>(b));
+    check("an empty Entity is never alive", !entities.alive(Entity{}));
+
+    int both = 0;
+    entities.each<Place, Velocity>([&](Entity entity, Place&, Velocity&) { if (entity == a || entity == c) both++; else both = -100; });
+    check("each only visits entities with both", both == 2);
+
+    moveSystem(entities, 0.5f);
+    check("moveSystem moves a and c, not b", entities.get<Place>(a)->position.x == 0.5f
+                                             && entities.get<Place>(b)->position.x == 1.0f
+                                             && entities.get<Place>(c)->position.x == 3.0f);
+
+    entities.destroy(a);
+    entities.destroy(a);   // twice must not matter
+    check("destroy waits for flush", entities.alive(a) && entities.get<Place>(a));
+    entities.flush();
+    check("after flush it's gone", !entities.alive(a) && !entities.get<Place>(a) && entities.count() == 2);
+    check("the list has no hole", entities.pool<Place>().values.size() == 2 && entities.pool<Velocity>().values.size() == 1);
+    check("the others kept their data", entities.get<Place>(b)->position.x == 1.0f && entities.get<Place>(c)->position.x == 3.0f);
+
+    const Entity d = entities.create();
+    entities.add(d, Place{});
+    check("the number is used again", d.index == a.index && d.generation != a.generation);
+    check("the old Entity doesn't reach the new one", !entities.get<Place>(a) && entities.get<Place>(d));
+
+    entities.remove<Velocity>(c);
+    check("remove takes only that type", !entities.get<Velocity>(c) && entities.get<Place>(c));
+    std::cout << "----\n";
+}
+
 int main() {
     testFiles();
     testFileChanges();
     //testYaml();
     testInputFiles();
+    testEntities();
 
     // ---------------- window
     if (!glfwInit()) {
@@ -424,6 +733,17 @@ int main() {
     input.bind("Gameplay", "MoveRight",   { { "PadLeftX" } });
     input.bind("Gameplay", "Jump",        { { "PadSouth" } });
 
+    // ---------------- entity test
+    // later World holds the entities, and a CubeSpawner component makes the cubes
+    EntityWorld entities;
+    auto instancedShader = std::make_unique<GLShader>(files, "assets/shaders/instanced.vs", "assets/shaders/basic.fs");
+    auto cubeModel = std::make_unique<InstancedModel>(gltf::Load(files, "assets/models/Cube/Cube.gltf"));
+    bool wasPlaying = false;
+    double systemsTime = 0.0, drawTime = 0.0;   // ms, smoothed so they can be read
+
+    input.bind("Gameplay", "MoreCubes", { { "C" } });
+    input.bind("Gameplay", "FewerCubes", { { "X" } });
+
     // std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
     //           << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
     //           << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
@@ -468,6 +788,26 @@ int main() {
 
         world.update(dt);   // the scripts do the rest
 
+        // entities exist only while playing
+        const bool playing = world.live != nullptr;
+        if (playing && !wasPlaying) spawnCubes(entities, cubeModel.get(), 10000);
+        if (!playing && wasPlaying) entities = EntityWorld{};
+        wasPlaying = playing;
+
+        if (input.pressed("MoreCubes")) spawnCubes(entities, cubeModel.get(), 1000);
+        if (input.pressed("FewerCubes")) {
+            int left = 1000;
+            entities.each<Velocity>([&](Entity cube, Velocity&) { if (left-- > 0) entities.destroy(cube); });
+        }
+
+        double started = glfwGetTime();
+        const float entityDt = world.paused ? 0.0f : dt;
+        moveSystem(entities, entityDt);
+        bounceSystem(entities);
+        spinSystem(entities, entityDt);
+        entities.flush();
+        systemsTime += ((glfwGetTime() - started) * 1000.0 - systemsTime) * 0.05;
+
         // on play, damage carA only: carB and the file must stay at 100
         // the names can be changed in the inspector and the files, so they may not be found
         GameObject* liveA = world.live ? world.live->find("carA") : nullptr;
@@ -489,12 +829,23 @@ int main() {
         // playing: the game's camera. Stopped: the editor's
         FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
         if (!eye.camera) eye = findCamera(*world.tools);   // the game's scene has none
-        shader->setMat4("projection", eye.camera->projection(800.0f / 600.0f));
-        shader->setMat4("view", eye.camera->view(eye.world));
+        const glm::mat4 projection = eye.camera->projection(800.0f / 600.0f);
+        const glm::mat4 view       = eye.camera->view(eye.world);
+        shader->setMat4("projection", projection);
+        shader->setMat4("view", view);
         shader->setInt("texture_diffuse", 0);
 
         for (const auto& object : scene.gameObjects)
             object->draw(glm::mat4(1.0f), *shader);
+
+        started = glfwGetTime();
+        instancedShader->use();
+        instancedShader->setMat4("projection", projection);
+        instancedShader->setMat4("view", view);
+        instancedShader->setInt("texture_diffuse", 0);
+        drawSystem(entities);
+        shader->use();   // the canvas goes on with the normal one
+        drawTime += ((glfwGetTime() - started) * 1000.0 - drawTime) * 0.05;
 
         // canvas goes last, on top of the world. Each box is a small window with its own camera
         // for now only the 3D objects of top-level boxes: 2D objects need a 2D shader
@@ -534,6 +885,12 @@ int main() {
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         editor.draw();
+        ImGui::Begin("Entities");
+        ImGui::Text("%d entities", entities.count());
+        ImGui::Text("systems: %.2f ms", systemsTime);
+        ImGui::Text("draw: %.2f ms (processor only)", drawTime);
+        ImGui::Text("while playing: C = 1000 more, X = 1000 fewer");
+        ImGui::End();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -553,6 +910,8 @@ int main() {
 
     // these live on the graphics card, so they go before the window
     scenes.models.clear();
+    cubeModel.reset();
+    instancedShader.reset();
     shader.reset();
 
     glfwTerminate();
