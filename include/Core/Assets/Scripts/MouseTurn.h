@@ -21,8 +21,7 @@ struct MouseTurn : EngineScript {
         if (!found) return;
 
         // no dt here: the mouse already gives a distance, not a speed
-        const glm::vec2 turn = input().direction("Turn");
-        found->transform.rotation.y += turn.x * degreesPerPixel;
-        found->transform.rotation.x -= turn.y * degreesPerPixel;
+        found->transform.rotation.y += input().value("TurnX") * degreesPerPixel;
+        found->transform.rotation.x -= input().value("TurnY") * degreesPerPixel;
     }
 };

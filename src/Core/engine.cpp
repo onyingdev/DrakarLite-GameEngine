@@ -39,6 +39,7 @@ void Engine::init() {
 
     // before anything loads a file. Later mods are added after it, so theirs win
     m_files.addSource("assets", "assets", true);
+    m_files.addSource("config", "app/Config");
     m_files.scan();
 
     //load config core
@@ -61,29 +62,9 @@ void Engine::init() {
     m_editor.addPanel<SceneTreePanel>();
     m_editor.addPanel<InspectorPanel>();
 
-    //test bindings, remove once they load from input.yaml
-    m_input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
-    m_input.bind("System",   "Quit", { { "Escape" } });
-    m_input.bind("System",   "Play", { { "P" } });
-    m_input.bind("System",   "Pause", { { "O" } });
-
-    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
-    m_input.bind("Viewport", "Look", { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    m_input.bind("Viewport", "Look", { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
-    m_input.bind("Viewport", "Fly",  { { "W" }, {  0.0f,  1.0f } });
-    m_input.bind("Viewport", "Fly",  { { "S" }, {  0.0f, -1.0f } });
-    m_input.bind("Viewport", "Fly",  { { "A" }, { -1.0f,  0.0f } });
-    m_input.bind("Viewport", "Fly",  { { "D" }, {  1.0f,  0.0f } });
-    m_input.bind("Viewport", "FlyFast", { { "LeftShift" } });
-
-    m_input.bind("Gameplay", "Move", { { "W" }, {  0.0f,  1.0f } });
-    m_input.bind("Gameplay", "Move", { { "S" }, {  0.0f, -1.0f } });
-    m_input.bind("Gameplay", "Move", { { "A" }, { -1.0f,  0.0f } });
-    m_input.bind("Gameplay", "Move", { { "D" }, {  1.0f,  0.0f } });
-    m_input.bind("Gameplay", "Sprint", { { "LeftShift" } });
-    m_input.bind("Gameplay", "Jump",   { { "Space" } });
-    m_input.bind("Gameplay", "Grow",   { { "MouseWheel" } });
-    m_input.bind("Gameplay", "Reset",  { { "LeftCtrl", "R" } });
+    // keys. A file that can't be read only prints a message: the engine still runs, without those keys
+    m_input.load(m_files, "config/engine_input.yaml");
+    m_input.load(m_files, "config/input.yaml");
 
     //TODO: decouple for a custom shader loader interface
     m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");

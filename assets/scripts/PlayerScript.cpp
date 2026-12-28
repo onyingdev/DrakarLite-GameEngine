@@ -9,11 +9,13 @@ void PlayerScript::tick(float dt) {
     if (input().pressed("Reset")) place = startPlace;
 
     const float speed = input().held("Sprint") ? sprintSpeed : walkSpeed;
-    const glm::vec2 move = input().direction("Move");
-    place.position.x += move.x * speed * dt;
-    place.position.z -= move.y * speed * dt;   // forward is -Z
+    glm::vec3 move(0.0f);
+    move.x = input().value("MoveRight")    - input().value("MoveLeft");
+    move.z = input().value("MoveBackward") - input().value("MoveForward");   // forward is -Z
+    if (glm::length(move) > 1.0f) move = glm::normalize(move);               // two keys together must not be faster than one
+    place.position += move * speed * dt;
 
-    place.scale = glm::clamp(place.scale + input().direction("Grow").x * 0.1f, 0.2f, 3.0f);
+    place.scale = glm::clamp(place.scale + input().value("Grow") * 0.1f, 0.2f, 3.0f);
 
     // on the ground: a press from just before landing still counts
     if (jumpHeight <= 0.0f && input().consume("Jump")) jumpSpeed = 5.0f;

@@ -65,7 +65,9 @@ target_link_libraries(Testing PRIVATE ryml)   # to try out new YAML files here, 
 
 add_custom_command(TARGET Testing POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)       
+            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/app $<TARGET_FILE_DIR:Testing>/app)       
 
 add_executable(DrakarLite main.cpp)
 target_link_libraries(DrakarLite PRIVATE DrakarEngine GameScripts)

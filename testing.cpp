@@ -202,93 +202,40 @@ void testYaml() {
     std::cout << "----\n";
 }
 
-//    input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
-//     input.bind("System", "Quit",      { { "Escape" } });
-//     input.bind("System", "Play",      { { "P" } });
-//     input.bind("System", "Pause",     { { "O" } });
-//     input.bind("System", "PlugPad",   { { "F1" } });
+// ---------------- input files
 
-//     // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
-//     input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-//     input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
-//     input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
-//     input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
-//     input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
-//     input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
-//     input.bind("Viewport", "FlyFast", { { "LeftShift" } });
+void testInputFiles() {
+    std::cout << "---- input files\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_input";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
 
-//     input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
-//     input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
-//     input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
-//     input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
-//     input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
-//     input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
-//     input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
-//     input.bind("Gameplay", "Jump",    { { "Space" } });
-//     input.bind("Gameplay", "Jump",    { { "PadSouth" } });
-//     input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
-//     input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
-
-void testInputFile(InputManager& input) {
-    std::cout << "---- input file\n";
-    //add source folder from /app/Config
     FileManager files;
-    files.addSource("config", "app/Config");   // name, folder sources comes from root
-    files.scan();
+    files.addSource("test", folder.string(), true);
+    files.write("test/input.yaml", R"(
+alwaysOn: [System]
+actions:
+  System:
+    Jump: [PadSouth, PadLeftX]
+    Both: PadLeftX+PadLeftY
+    Empty:
+)");
 
-    ryml::Tree tree;
-    if (!loadYaml(files, "config/input.yaml", tree)) {
-        std::cout << "[WARNING] No input file detected on /app/Config/input.yaml\n";
-        return;
-    }
-    if (!tree.crootref().has_child("actions")) return;
+    InputManager input;
+    input.devices.push_back(std::make_unique<FakePad>());
 
-    // each group: System, Viewport, Gameplay
-    for (ryml::ConstNodeRef group : tree.crootref()["actions"].children()) {
-        std::string groupName;
-        group >> ryml::key(groupName);       // "Gameplay"
-        if (!group.is_map()) {
-            std::cout << "[Input] " << groupName << " has no actions under it\n";
-            continue;
-        }
+    std::cout << "the next two messages are meant to be there:\n";
+    check("the file loads", input.load(files, "test/input.yaml"));
+    check("a missing file is refused", !input.load(files, "test/nothing.yaml"));
 
-        // each action in that group
-        for (ryml::ConstNodeRef action : group.children()) {
-            std::string actionName;
-            action >> ryml::key(actionName); // "Jump"
+    check("alwaysOn is read", input.alwaysOn.contains("System"));
+    check("[a, b] = any of them", input.actions["Jump"].bindings.size() == 2);
+    check("a+b = both together", input.actions["Both"].bindings.size() == 1
+                                 && input.actions["Both"].bindings[0].controls.size() == 2);
+    check("an action without a key is skipped", !input.actions.contains("Empty"));
 
-            // several lines: Move, Look, Fly, Jump, Reset
-            if (action.is_seq()) {
-                for (ryml::ConstNodeRef line : action.children()) {
-                    if (!line.is_map() || !line.has_child("controls") || !line["controls"].is_seq()) {
-                        std::cout << "[Input] " << actionName << ": a line needs controls: [ ]\n";
-                        continue;
-                    }
-
-                    InputBinding binding;   // direction starts as (1, 0)
-                    for (ryml::ConstNodeRef child : line["controls"].children()) {
-                        std::string control;
-                        child >> control;
-                        binding.controls.push_back(control);
-                    }
-                    if (line.has_child("direction") && line["direction"].num_children() == 2) {
-                        line["direction"][0] >> binding.direction.x;
-                        line["direction"][1] >> binding.direction.y;
-                    }
-                    input.bind(groupName, actionName, binding);
-                }
-                continue;
-            }
-
-            // one key: "Quit: Escape"
-            if (!action.is_keyval()) continue;
-            std::string control;
-            action >> control;               // "Escape"
-            input.bind(groupName, actionName, { { control } });
-        }
-    }
-
-    std::cout << "---- \n";
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
 }
 
 // ---------------- objects and scenes from files
@@ -396,6 +343,7 @@ int main() {
     testFiles();
     testFileChanges();
     //testYaml();
+    testInputFiles();
 
     // ---------------- window
     if (!glfwInit()) {
@@ -428,6 +376,7 @@ int main() {
     Engine engine;
     FileManager& files = engine.files();
     files.addSource("assets", "assets", true);
+    files.addSource("config", "app/Config");
     files.scan();
 
     testSceneFiles();   // has its own FileManager
@@ -464,37 +413,16 @@ int main() {
 
     auto fakePad = std::make_unique<FakePad>();
     FakePad* pad = fakePad.get();   // only to plug it in and out below
-
-
     input.devices.push_back(std::move(fakePad));
-    testInputFile(input);
 
-    input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
-    // input.bind("System", "Quit",      { { "Escape" } });
-    // input.bind("System", "Play",      { { "P" } });
-    // input.bind("System", "Pause",     { { "O" } });
-    // input.bind("System", "PlugPad",   { { "F1" } });
+    input.load(files, "config/engine_input.yaml");
+    input.load(files, "config/input.yaml");
 
-    // // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
-    // input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    // input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
-    // input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
-    // input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
-    // input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
-    // input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
-    // input.bind("Viewport", "FlyFast", { { "LeftShift" } });
-
-    // input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
-    // input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
-    // input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
-    // input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
-    // input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
-    // input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
-    // input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
-    // input.bind("Gameplay", "Jump",    { { "Space" } });
-    // input.bind("Gameplay", "Jump",    { { "PadSouth" } });
-    // input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
-    // input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
+    // only here, so not in the files: the engine has no pad yet
+    input.bind("System",   "PlugPad",     { { "F1" } });
+    input.bind("Gameplay", "MoveForward", { { "PadLeftY" } });   // a stick goes both ways: pulled back is negative
+    input.bind("Gameplay", "MoveRight",   { { "PadLeftX" } });
+    input.bind("Gameplay", "Jump",        { { "PadSouth" } });
 
     // std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
     //           << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"

@@ -3,6 +3,65 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <sstream>
+#include <ryml.hpp>
+#include "Core/Yaml.h"
+
+static std::string text(ryml::csubstr s) {
+    return s.len > 0 ? std::string(s.str, s.len) : "";
+}
+
+bool InputManager::load(FileManager& files, const std::string& path) {
+    ryml::Tree tree;
+    if (!loadYaml(files, path, tree)) return false;   // it already says why
+
+    ryml::ConstNodeRef root = tree.crootref();
+    if (!root.is_map() || !root.has_child("actions") || !root["actions"].is_map()) {
+        std::cerr << "[Input] " << path << ": expected \"actions:\" with groups under it\n";
+        return false;
+    }
+
+    // adds to the list, so a second file doesn't erase the first one's
+    if (root.has_child("alwaysOn")) {
+        if (!root["alwaysOn"].is_seq()) std::cerr << "[Input] " << path << ": \"alwaysOn\" must be a list, like [System, Viewport]\n";
+        for (ryml::ConstNodeRef group : root["alwaysOn"].children())
+            if (group.has_val()) alwaysOn.insert(text(group.val()));
+    }
+
+    for (ryml::ConstNodeRef group : root["actions"].children()) {
+        const std::string groupName = text(group.key());   // "Gameplay"
+        if (!group.is_map()) {
+            std::cerr << "[Input] " << path << ": \"" << groupName << "\" has no actions under it\n";
+            continue;
+        }
+
+        for (ryml::ConstNodeRef action : group.children()) {
+            const std::string actionName = text(action.key());   // "Jump"
+
+            // one entry, or a list where any of them works: [Space, Enter]
+            std::vector<ryml::ConstNodeRef> entries;
+            if (action.is_seq()) {
+                for (ryml::ConstNodeRef child : action.children()) entries.push_back(child);
+            } else {
+                entries.push_back(action);
+            }
+
+            for (ryml::ConstNodeRef entry : entries) {
+                // "LeftCtrl+R": all needed together
+                InputBinding binding;
+                std::istringstream keys(entry.has_val() ? text(entry.val()) : "");
+                std::string control;
+                while (std::getline(keys, control, '+')) binding.controls.push_back(control);
+
+                if (binding.controls.empty())
+                    std::cerr << "[Input] " << path << ": \"" << actionName << "\" needs a key, like Space or LeftCtrl+R\n";
+                else
+                    bind(groupName, actionName, binding);
+            }
+        }
+    }
+    return true;
+}
 
 void InputManager::bind(const std::string& group, const std::string& name, const InputBinding& binding) {
     actions[name].group = group;
@@ -33,8 +92,8 @@ void InputManager::update(double time) {
     for (const auto& device : devices) device->update();
 
     for (auto& [name, action] : actions) {
-        glm::vec2 push{0.0f};       // keys and sticks
-        glm::vec2 distance{0.0f};   // mouse movement
+        float push     = 0.0f;   // keys and sticks
+        float distance = 0.0f;   // mouse movement
 
         for (const InputBinding& binding : action.bindings) {
             float value = 0.0f;
@@ -48,17 +107,15 @@ void InputManager::update(double time) {
                 if (device->isDistance(binding.controls.back())) isDistance = true;
 
             if (isDistance)
-                distance += value * binding.direction;
+                distance += value;
             else
-                push += value * binding.direction;
+                push += value;
         }
 
-        // W + D together must not be faster than W alone
-        if (glm::length(push) > 1.0f) push = glm::normalize(push);
-
-        action.value   = push + distance;
+        // two keys for the same action must not count double
+        action.value   = std::clamp(push, -1.0f, 1.0f) + distance;
         action.wasDown = action.down;
-        action.down    = glm::length(action.value) > 0.5f;   // a stick counts as pressed from half way
+        action.down    = action.value > 0.5f;   // a stick counts as pressed from half way
 
         if (action.down && !action.wasDown && answers(action.group))
             action.pressTime = now;
@@ -69,7 +126,7 @@ bool InputManager::held(const std::string& name)     { InputAction* a = find(nam
 bool InputManager::pressed(const std::string& name)  { InputAction* a = find(name); return a && a->down && !a->wasDown; }
 bool InputManager::released(const std::string& name) { InputAction* a = find(name); return a && !a->down && a->wasDown; }
 
-glm::vec2 InputManager::direction(const std::string& name) { InputAction* a = find(name); return a ? a->value : glm::vec2(0.0f); }
+float InputManager::value(const std::string& name) { InputAction* a = find(name); return a ? a->value : 0.0f; }
 
 bool InputManager::consume(const std::string& name) {
     InputAction* a = find(name);
