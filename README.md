@@ -14,6 +14,7 @@ Features (planned same as Drakar Engine):
 - Modular Physics API layer
 - Basic ImGUI for UI
 - Simple Virtual File System (less complex than the original)
+- Data Driven Objects
 
 Graphics:
 - Image based lighting
