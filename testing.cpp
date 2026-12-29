@@ -1,5 +1,6 @@
 // where new features are tried out before they move into the engine
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -9,8 +10,10 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <tuple>
 #include <typeindex>
 #include <vector>
+#include <omp.h>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -27,6 +30,7 @@
 #include "Components/HealthComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
+#include "Core/Components/Script.h"
 #include "Core/engine.h"
 #include "Core/FileManager.h"
 #include "Core/Scene/ComponentTypes.h"
@@ -347,7 +351,7 @@ components:
 
 // ---------------- entities (ECS)
 
-// a number, not an object. The data is in the pools below
+// a number, not an object. The data is in the lists below
 struct Entity {
     std::uint32_t index      = 0;
     std::uint32_t generation = 0;   // goes up when the index is used again, so an old Entity is noticed. 0 = no entity
@@ -355,15 +359,16 @@ struct Entity {
     bool operator==(const Entity&) const = default;
 };
 
-// lets EntityWorld remove an entity from every pool without knowing the types
-struct IPool {
-    virtual ~IPool() = default;
+// lets Entities work on every list without knowing the types
+struct IDataList {
+    virtual ~IDataList() = default;
     virtual void remove(std::uint32_t index) = 0;
+    virtual void reserve(std::size_t amount) = 0;
 };
 
 // all the data of one type, packed without holes
 template<typename T>
-struct Pool : IPool {
+struct DataList : IDataList {
     std::vector<T>      values;
     std::vector<Entity> owners;   // owners[i] has values[i]
     std::vector<int>    places;   // where in values an entity's data is, by its index. -1 = it has none
@@ -393,30 +398,67 @@ struct Pool : IPool {
         values.pop_back();
         owners.pop_back();
     }
+
+    void reserve(std::size_t amount) override {
+        values.reserve(amount);
+        owners.reserve(amount);
+        places.reserve(amount);
+    }
 };
 
-struct EntityWorld {
+bool useThreads = true;   // a switch in the Entities panel, to compare
+
+// calls function(0), function(1) ... up to amount, split over all processor cores. Works for any loop
+//   parallelFor(1000, [&](int i) { results[i] = slowWork(i); });
+// several calls run at the same time, so each one may only write to its own things, like results[i]
+// below minimum it uses one thread, because waking the others costs time too. Lower it when every call is slow
+template<typename Function>
+void parallelFor(int amount, Function function, int minimum = 2000) {
+    #pragma omp parallel for if (useThreads && amount >= minimum)
+    for (int i = 0; i < amount; i++) function(i);
+}
+
+// many simple things that follow the same rules. Each has its own data, stored per type
+struct Entities {
     std::vector<std::uint32_t> generations;   // the current one of every index
+    std::vector<char> asleep;                 // 1 = sleeping, by index
     std::vector<std::uint32_t> freeIndices;   // to use again
     std::vector<Entity> marked;               // destroyed, removed at the next flush
-    std::map<std::type_index, std::unique_ptr<IPool>> pools;   // one per data type, made when first used
+    std::map<std::type_index, std::unique_ptr<IDataList>> lists;   // one per data type, made when first used
+    std::size_t reserved = 0;                 // how many there is room for. tryCreate stops there, create goes on
 
     template<typename T>
-    Pool<T>& pool() {
-        std::unique_ptr<IPool>& found = pools[std::type_index(typeid(T))];
-        if (!found) found = std::make_unique<Pool<T>>();
-        return static_cast<Pool<T>&>(*found);
+    DataList<T>& data() {
+        std::unique_ptr<IDataList>& found = lists[std::type_index(typeid(T))];
+        if (!found) {
+            found = std::make_unique<DataList<T>>();
+            found->reserve(reserved);
+        }
+        return static_cast<DataList<T>&>(*found);
+    }
+
+    // makes room up front, so nothing has to grow while playing. Lists made later get the same room
+    void reserve(std::size_t amount) {
+        reserved = amount;
+        generations.reserve(amount);
+        asleep.reserve(amount);
+        freeIndices.reserve(amount);
+        marked.reserve(amount);
+        for (auto& [type, list] : lists) list->reserve(amount);
     }
 
     bool alive(Entity entity) const {
         return entity.index < generations.size() && generations[entity.index] == entity.generation;
     }
 
-    int count() const { return (int)(generations.size() - freeIndices.size()); }
+    // sleeping ones too, and destroyed ones until flush: they all take up room
+    std::size_t count() const { return generations.size() - freeIndices.size(); }
 
+    // always works: grows when there is no room left
     Entity create() {
         if (freeIndices.empty()) {
             generations.push_back(1);
+            asleep.push_back(0);
             return { (std::uint32_t)generations.size() - 1, 1 };
         }
         const std::uint32_t index = freeIndices.back();
@@ -424,44 +466,79 @@ struct EntityWorld {
         return { index, generations[index] };
     }
 
+    // never grows: when it's full you get an entity that isn't alive, and add ignores that one
+    Entity tryCreate() {
+        if (count() >= reserved) return {};
+        return create();
+    }
+
     // only marks it: it stays until flush, so this is safe inside each
     void destroy(Entity entity) { marked.push_back(entity); }
+
+    // each skips a sleeping one, so it isn't updated or drawn, but it keeps its data. Safe inside each
+    // remember which ones you put to sleep: each can't find them to wake them up
+    void sleep(Entity entity) { if (alive(entity)) asleep[entity.index] = 1; }
+    void wake(Entity entity)  { if (alive(entity)) asleep[entity.index] = 0; }
 
     // really removes the marked ones. Once per frame, after the systems
     void flush() {
         for (Entity entity : marked) {
             if (!alive(entity)) continue;   // marked twice
-            for (auto& [type, pool] : pools) pool->remove(entity.index);
+            for (auto& [type, list] : lists) list->remove(entity.index);
             generations[entity.index]++;
+            asleep[entity.index] = 0;       // the next one with this index starts awake
             freeIndices.push_back(entity.index);
         }
         marked.clear();
     }
 
     // adding a type it already has replaces the value
-    // don't add or remove inside each: the pools would change while we go through them
+    // don't create, add or remove inside each: the lists would change while we go through them
     template<typename T>
-    void add(Entity entity, const T& value) { if (alive(entity)) pool<T>().set(entity, value); }
+    void add(Entity entity, const T& value) { if (alive(entity)) data<T>().set(entity, value); }
 
     template<typename T>
-    void remove(Entity entity) { if (alive(entity)) pool<T>().remove(entity.index); }
+    void remove(Entity entity) { if (alive(entity)) data<T>().remove(entity.index); }
 
     // null if it has none. Don't keep the pointer: the next add or remove can move the data
     template<typename T>
-    T* get(Entity entity) { return alive(entity) ? pool<T>().find(entity.index) : nullptr; }
+    T* get(Entity entity) { return alive(entity) ? data<T>().find(entity.index) : nullptr; }
 
-    // calls the function for every entity that has all these types. Fastest with the rarest type first
+    // calls the function for every entity that is awake and has all these types. Fastest with the rarest type first
     //   entities.each<Velocity, Place>([&](Entity entity, Velocity& velocity, Place& place) { ... });
     template<typename First, typename... Others, typename Function>
-    void each(Function function) {
-        // this inner function only gives the pools a name, so they are looked up once and not per entity
-        [&](Pool<First>& first, Pool<Others>&... others) {
-            for (std::size_t i = 0; i < first.values.size(); i++) {
-                const Entity entity = first.owners[i];
-                if ((others.find(entity.index) && ...))
-                    function(entity, first.values[i], *others.find(entity.index)...);
-            }
-        }(pool<First>(), pool<Others>()...);
+    void each(Function function) { eachImpl<First, Others...>(function, false); }
+
+    // the same with parallelFor, in no particular order
+    // the function may only change the data it is given: no create, add, destroy or sleep, and no counting in a shared variable
+    template<typename First, typename... Others, typename Function>
+    void eachParallel(Function function) { eachImpl<First, Others...>(function, true); }
+
+    // ----- inside, only each and eachParallel need these
+
+    template<typename First, typename... Others, typename Function>
+    void eachImpl(Function function, bool parallel) {
+        DataList<First>& first = data<First>();
+        std::tuple<DataList<Others>&...> others(data<Others>()...);   // looked up once, not per entity
+
+        auto visit = [&](int i) {
+            const Entity entity = first.owners[i];
+            if (asleep[entity.index]) return;
+            callIfComplete(function, entity, &first.values[i], std::get<DataList<Others>&>(others).find(entity.index)...);
+        };
+
+        const int amount = (int)first.values.size();
+        if (parallel) {
+            parallelFor(amount, visit);
+        } else {
+            for (int i = 0; i < amount; i++) visit(i);
+        }
+    }
+
+    // a null means the entity doesn't have that type, then it's left out
+    template<typename Function, typename... Data>
+    static void callIfComplete(Function& function, Entity entity, Data*... found) {
+        if ((found && ...)) function(entity, *found...);
     }
 };
 
@@ -535,7 +612,7 @@ struct InstancedModel {
     }
 };
 
-// always in the world: entities have no parent
+// relative to the pool, so the entities follow when the pool moves
 struct Place {
     glm::vec3 position{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};   // not angles like Transform3D: nobody types these in, and it's faster
@@ -543,72 +620,154 @@ struct Place {
 };
 struct Velocity { glm::vec3 value{0.0f}; };                            // units per second
 struct Spin     { glm::vec3 axis{0.0f, 1.0f, 0.0f}; float speed = 0.0f; };   // degrees per second. axis has length 1
-struct Model    { const InstancedModel* model = nullptr; };            // shared, the entity doesn't own it
 
 // ---------------- entities: the systems
 
-void moveSystem(EntityWorld& entities, float dt) {
-    entities.each<Velocity, Place>([&](Entity, Velocity& velocity, Place& place) {
+void moveSystem(Entities& entities, float dt) {
+    entities.eachParallel<Velocity, Place>([&](Entity, Velocity& velocity, Place& place) {
         place.position += velocity.value * dt;
     });
 }
 
-void spinSystem(EntityWorld& entities, float dt) {
-    entities.each<Spin, Place>([&](Entity, Spin& spin, Place& place) {
+void spinSystem(Entities& entities, float dt) {
+    entities.eachParallel<Spin, Place>([&](Entity, Spin& spin, Place& place) {
         place.rotation = glm::normalize(glm::angleAxis(glm::radians(spin.speed * dt), spin.axis) * place.rotation);
     });
 }
 
-// one list of matrices per model, then one draw call per model
-void drawSystem(EntityWorld& entities) {
-    std::map<const InstancedModel*, std::vector<glm::mat4>> lists;
-    entities.each<Model, Place>([&](Entity, Model& model, Place& place) {
-        glm::mat4 matrix = glm::translate(glm::mat4(1.0f), place.position) * glm::mat4_cast(place.rotation);
-        lists[model.model].push_back(glm::scale(matrix, place.scale));
-    });
-    for (const auto& [model, matrices] : lists)
-        if (model) model->draw(matrices);
-}
+// ---------------- entities: the pool
+
+// the look of a whole pool. Later the engine's Mesh component should do this
+struct InstancedMesh : Component {
+    const InstancedModel* model = nullptr;   // shared, the component doesn't own it
+};
+
+// an object like GameObject and CanvasObject. Its components and scripts are shared by all its entities
+// a script on it runs once for the pool, not once per entity
+struct EntityPool : Object {
+    Transform3D transform;
+    std::size_t reserve = 0;   // how many entities to make room for. The room itself is only made in makeLive
+    Entities entities;         // only while playing, a recipe has none
+
+    std::unique_ptr<EntityPool> makeLive() const {
+        auto live = std::make_unique<EntityPool>();
+        copyTo(*live);
+        live->transform = transform;
+        live->reserve   = reserve;
+        live->entities.reserve(reserve);
+        return live;
+    }
+
+    void start() { startSelf(); }
+
+    void update(float dt) {
+        updateSelf(dt);   // the scripts give the orders, then the systems do the work
+        moveSystem(entities, dt);
+        spinSystem(entities, dt);
+        entities.flush();
+    }
+
+    // everything with one draw call
+    void draw(const glm::mat4& parentWorld) {
+        const auto* mesh = getComponent<InstancedMesh>();
+        if (!mesh || !mesh->model) return;
+
+        const glm::mat4 world = parentWorld * transform.matrix();
+
+        // first list the ones that are awake, so every thread knows where its matrices go
+        std::vector<const Place*> places;
+        places.reserve(entities.count());
+        entities.each<Place>([&](Entity, Place& place) { places.push_back(&place); });
+
+        std::vector<glm::mat4> matrices(places.size());
+        parallelFor((int)places.size(), [&](int i) {
+            const Place& place = *places[i];
+            const glm::mat4 matrix = world * glm::translate(glm::mat4(1.0f), place.position) * glm::mat4_cast(place.rotation);
+            matrices[i] = glm::scale(matrix, place.scale);
+        });
+        mesh->model->draw(matrices);
+    }
+};
 
 // ---------------- entities: the demo
 
-// the cubes fly around in this box, behind the cars
-const glm::vec3 boxMiddle(0.0f, 0.0f, -45.0f);
+// the cubes fly around in this box, with the pool in the middle
 const glm::vec3 boxHalf(35.0f, 20.0f, 25.0f);
 
-void spawnCubes(EntityWorld& entities, const InstancedModel* model, int amount) {
-    static std::mt19937 random;   // the same cubes on every run
-    std::uniform_real_distribution<float> range(-1.0f, 1.0f);
+// sits on a pool: makes its cubes and hands each one its own values
+struct CubeSpawner : Script {
+    float count = 10000.0f;         // a float because Fields has no int yet
+    std::mt19937 random;            // the same cubes on every play
+    std::vector<Entity> sleeping;   // to wake them again
 
-    for (int i = 0; i < amount; i++) {
+    void fields(Fields& f) override { f.add("count", count); }
+
+    EntityPool* pool() const { return dynamic_cast<EntityPool*>(owner); }
+
+    void handOut(Entity cube) {
+        std::uniform_real_distribution<float> range(-1.0f, 1.0f);
+
         // one line each: inside glm::vec3( , , ) the compiler may pick the order, so Windows and Linux could differ
         glm::vec3 position, velocity, axis;
-        for (int a = 0; a < 3; a++) position[a] = boxMiddle[a] + range(random) * boxHalf[a];
+        for (int a = 0; a < 3; a++) position[a] = range(random) * boxHalf[a];
         for (int a = 0; a < 3; a++) velocity[a] = range(random) * 5.0f;
         for (int a = 0; a < 3; a++) axis[a]     = range(random);
         axis.y += 2.0f;   // never zero, so it can be normalized
 
-        const Entity cube = entities.create();
+        Entities& entities = pool()->entities;
         entities.add(cube, Place{ .position = position, .scale = glm::vec3(0.2f) });
         entities.add(cube, Velocity{ velocity });
-        entities.add(cube, Model{ model });
-        if (i % 2 == 0) entities.add(cube, Spin{ glm::normalize(axis), 90.0f });   // only half of them spin
+        if (cube.index % 2 == 0) entities.add(cube, Spin{ glm::normalize(axis), 90.0f });   // only half of them spin
     }
-}
 
-// turns around at the walls of the box
-void bounceSystem(EntityWorld& entities) {
-    entities.each<Velocity, Place>([&](Entity, Velocity& velocity, Place& place) {
-        const glm::vec3 fromMiddle = place.position - boxMiddle;
-        for (int a = 0; a < 3; a++)
-            if (std::abs(fromMiddle[a]) > boxHalf[a] && fromMiddle[a] * velocity.value[a] > 0.0f)   // outside and still leaving
-                velocity.value[a] = -velocity.value[a];
-    });
-}
+    void start() override {
+        for (int i = 0; i < (int)count; i++) handOut(pool()->entities.create());
+    }
+
+    void tick(float /*dt*/) override {
+        Entities& entities = pool()->entities;
+
+        if (input().pressed("MoreCubes"))
+            for (int i = 0; i < 1000; i++) handOut(entities.create());
+
+        // the same, but stops when the reserved room is full
+        if (input().pressed("TryMoreCubes")) {
+            for (int i = 0; i < 1000; i++) {
+                const Entity cube = entities.tryCreate();
+                if (!entities.alive(cube)) break;
+                handOut(cube);
+            }
+        }
+
+        int left = 1000;
+        if (input().pressed("FewerCubes"))
+            entities.each<Place>([&](Entity cube, Place&) { if (left-- > 0) entities.destroy(cube); });
+
+        left = 1000;
+        if (input().pressed("SleepCubes")) {
+            entities.each<Place>([&](Entity cube, Place&) {
+                if (left-- <= 0) return;
+                entities.sleep(cube);
+                sleeping.push_back(cube);
+            });
+        }
+        if (input().pressed("WakeCubes")) {
+            for (Entity cube : sleeping) entities.wake(cube);
+            sleeping.clear();
+        }
+
+        // turns around at the walls of the box
+        entities.eachParallel<Velocity, Place>([&](Entity, Velocity& velocity, Place& place) {
+            for (int a = 0; a < 3; a++)
+                if (std::abs(place.position[a]) > boxHalf[a] && place.position[a] * velocity.value[a] > 0.0f)   // outside and still leaving
+                    velocity.value[a] = -velocity.value[a];
+        });
+    }
+};
 
 void testEntities() {
     std::cout << "---- entities\n";
-    EntityWorld entities;
+    Entities entities;
     const Entity a = entities.create();
     const Entity b = entities.create();
     const Entity c = entities.create();
@@ -634,7 +793,7 @@ void testEntities() {
     check("destroy waits for flush", entities.alive(a) && entities.get<Place>(a));
     entities.flush();
     check("after flush it's gone", !entities.alive(a) && !entities.get<Place>(a) && entities.count() == 2);
-    check("the list has no hole", entities.pool<Place>().values.size() == 2 && entities.pool<Velocity>().values.size() == 1);
+    check("the list has no hole", entities.data<Place>().values.size() == 2 && entities.data<Velocity>().values.size() == 1);
     check("the others kept their data", entities.get<Place>(b)->position.x == 1.0f && entities.get<Place>(c)->position.x == 3.0f);
 
     const Entity d = entities.create();
@@ -644,6 +803,72 @@ void testEntities() {
 
     entities.remove<Velocity>(c);
     check("remove takes only that type", !entities.get<Velocity>(c) && entities.get<Place>(c));
+
+    // sleep and wake
+    auto visited = [&](Entity wanted) {
+        bool found = false;
+        entities.each<Place>([&](Entity entity, Place&) { if (entity == wanted) found = true; });
+        return found;
+    };
+    entities.sleep(b);
+    check("a sleeping one is skipped", !visited(b) && visited(c));
+    check("it's still alive and keeps its data", entities.alive(b) && entities.get<Place>(b)->position.x == 1.0f);
+    entities.wake(b);
+    check("awake again", visited(b));
+
+    entities.sleep(b);
+    entities.destroy(b);
+    entities.flush();
+    const Entity e = entities.create();
+    entities.add(e, Place{});
+    check("a used number starts awake", e.index == b.index && visited(e));
+
+    // reserve and tryCreate
+    Entities small;
+    check("without reserve tryCreate gives nothing", !small.alive(small.tryCreate()));
+    small.reserve(2);
+    const Entity first  = small.tryCreate();
+    const Entity second = small.tryCreate();
+    const Entity third  = small.tryCreate();
+    check("tryCreate stops when it's full", small.alive(first) && small.alive(second) && !small.alive(third));
+    small.add(third, Place{});
+    check("add ignores the one that didn't fit", small.data<Place>().values.empty());
+    check("a new list gets the reserved room", small.data<Place>().values.capacity() >= 2);
+    small.destroy(first);
+    check("destroy makes room only after flush", !small.alive(small.tryCreate()));
+    small.flush();
+    check("now it fits", small.alive(small.tryCreate()));
+    check("create grows past the reserved room", small.alive(small.create()) && small.count() == 3);
+
+    // several threads. minimum 1, so it really uses them for this few
+    std::vector<int> squares(100);
+    parallelFor(100, [&](int i) { squares[i] = i * i; }, 1);
+    bool squaresRight = true;
+    for (int i = 0; i < 100; i++) if (squares[i] != i * i) squaresRight = false;
+    check("parallelFor works for any loop", squaresRight);
+
+    // everyone visited once, sleepers not at all
+    Entities many;
+    for (int i = 0; i < 10000; i++) {
+        const Entity entity = many.create();
+        many.add(entity, Place{});
+        if (i % 10 == 0) many.sleep(entity);
+    }
+    many.eachParallel<Place>([](Entity, Place& place) { place.position.x += 1.0f; });
+    bool allRight = true;
+    for (const Entity entity : many.data<Place>().owners)
+        if (many.get<Place>(entity)->position.x != (entity.index % 10 == 0 ? 0.0f : 1.0f)) allRight = false;
+    check("eachParallel visits everyone awake exactly once", allRight);
+
+    // the pool, what play does
+    EntityPool recipe;
+    recipe.reserve = 20;
+    recipe.addComponent<CubeSpawner>()->count = 10.0f;
+    auto live = recipe.makeLive();
+    live->start();
+    check("playing fills the copy, not the recipe", live->entities.count() == 10 && recipe.entities.count() == 0);
+    check("the copy has the reserved room", live->entities.reserved == 20);
+    check("the script is on the copy", live->getComponent<CubeSpawner>()->pool() == live.get());
     std::cout << "----\n";
 }
 
@@ -734,15 +959,24 @@ int main() {
     input.bind("Gameplay", "Jump",        { { "PadSouth" } });
 
     // ---------------- entity test
-    // later World holds the entities, and a CubeSpawner component makes the cubes
-    EntityWorld entities;
+    // later a scene holds its pools and loads them from its file. Here we do by hand what it would do
     auto instancedShader = std::make_unique<GLShader>(files, "assets/shaders/instanced.vs", "assets/shaders/basic.fs");
     auto cubeModel = std::make_unique<InstancedModel>(gltf::Load(files, "assets/models/Cube/Cube.gltf"));
-    bool wasPlaying = false;
-    double systemsTime = 0.0, drawTime = 0.0;   // ms, smoothed so they can be read
+    double updateTime = 0.0, drawTime = 0.0;   // ms, smoothed so they can be read
+
+    EntityPool cubes;   // the recipe
+    cubes.name = "cubes";
+    cubes.transform.position = glm::vec3(0.0f, 0.0f, -45.0f);   // behind the cars
+    cubes.reserve = 12000;
+    cubes.addComponent<InstancedMesh>()->model = cubeModel.get();
+    cubes.addComponent<CubeSpawner>();
+    std::unique_ptr<EntityPool> liveCubes;   // only while playing
 
     input.bind("Gameplay", "MoreCubes", { { "C" } });
     input.bind("Gameplay", "FewerCubes", { { "X" } });
+    input.bind("Gameplay", "TryMoreCubes", { { "T" } });
+    input.bind("Gameplay", "SleepCubes", { { "Z" } });
+    input.bind("Gameplay", "WakeCubes", { { "V" } });
 
     // std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
     //           << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
@@ -789,24 +1023,15 @@ int main() {
         world.update(dt);   // the scripts do the rest
 
         // entities exist only while playing
-        const bool playing = world.live != nullptr;
-        if (playing && !wasPlaying) spawnCubes(entities, cubeModel.get(), 10000);
-        if (!playing && wasPlaying) entities = EntityWorld{};
-        wasPlaying = playing;
-
-        if (input.pressed("MoreCubes")) spawnCubes(entities, cubeModel.get(), 1000);
-        if (input.pressed("FewerCubes")) {
-            int left = 1000;
-            entities.each<Velocity>([&](Entity cube, Velocity&) { if (left-- > 0) entities.destroy(cube); });
+        if (world.live && !liveCubes) {
+            liveCubes = cubes.makeLive();
+            liveCubes->start();
         }
+        if (!world.live) liveCubes.reset();
 
         double started = glfwGetTime();
-        const float entityDt = world.paused ? 0.0f : dt;
-        moveSystem(entities, entityDt);
-        bounceSystem(entities);
-        spinSystem(entities, entityDt);
-        entities.flush();
-        systemsTime += ((glfwGetTime() - started) * 1000.0 - systemsTime) * 0.05;
+        if (liveCubes) liveCubes->update(world.paused ? 0.0f : dt);
+        updateTime += ((glfwGetTime() - started) * 1000.0 - updateTime) * 0.05;
 
         // on play, damage carA only: carB and the file must stay at 100
         // the names can be changed in the inspector and the files, so they may not be found
@@ -843,7 +1068,7 @@ int main() {
         instancedShader->setMat4("projection", projection);
         instancedShader->setMat4("view", view);
         instancedShader->setInt("texture_diffuse", 0);
-        drawSystem(entities);
+        if (liveCubes) liveCubes->draw(glm::mat4(1.0f));
         shader->use();   // the canvas goes on with the normal one
         drawTime += ((glfwGetTime() - started) * 1000.0 - drawTime) * 0.05;
 
@@ -886,10 +1111,19 @@ int main() {
         ImGui::NewFrame();
         editor.draw();
         ImGui::Begin("Entities");
-        ImGui::Text("%d entities", entities.count());
-        ImGui::Text("systems: %.2f ms", systemsTime);
+        if (liveCubes) {
+            const Entities& entities = liveCubes->entities;
+            const int asleep = (int)std::count(entities.asleep.begin(), entities.asleep.end(), 1);
+            ImGui::Text("%d entities, %d asleep, room for %d", (int)entities.count(), asleep, (int)entities.reserved);
+        }
+        ImGui::Text("update: %.2f ms", updateTime);
         ImGui::Text("draw: %.2f ms (processor only)", drawTime);
-        ImGui::Text("while playing: C = 1000 more, X = 1000 fewer");
+        ImGui::Checkbox("use all threads", &useThreads);
+        ImGui::SameLine();
+        ImGui::Text("(%d)", omp_get_max_threads());
+        ImGui::Text("while playing:");
+        ImGui::Text("C = 1000 more, T = 1000 more if there is room");
+        ImGui::Text("X = 1000 fewer, Z = 1000 to sleep, V = wake all");
         ImGui::End();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

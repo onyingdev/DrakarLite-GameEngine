@@ -63,11 +63,22 @@ target_link_libraries(Testing PRIVATE glfw glad)
 target_link_libraries(Testing PRIVATE DrakarEngine GameScripts)
 target_link_libraries(Testing PRIVATE ryml)   # to try out new YAML files here, keep it after the engine
 
+# several threads for the entities. Part of GCC, on Windows and Linux
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+target_link_libraries(Testing PRIVATE OpenMP::OpenMP_CXX)
+
 add_custom_command(TARGET Testing POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_SOURCE_DIR}/app $<TARGET_FILE_DIR:Testing>/app)       
+
+# the same without threads, to compare. Testing goes first: it copies the assets for both
+add_executable(TestingSingle testing_single.cpp)
+target_link_libraries(TestingSingle PRIVATE glfw glad)
+target_link_libraries(TestingSingle PRIVATE DrakarEngine GameScripts)
+target_link_libraries(TestingSingle PRIVATE ryml)
+add_dependencies(TestingSingle Testing)
 
 add_executable(DrakarLite main.cpp)
 target_link_libraries(DrakarLite PRIVATE DrakarEngine GameScripts)
