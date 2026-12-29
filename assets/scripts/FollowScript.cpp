@@ -10,8 +10,6 @@ struct FollowScript : Script {
     float distance = 3.0f;            // stops this close
     PlayerScript* player = nullptr;   // found in start, so it points to the playing copy and not to the recipe
 
-    std::unique_ptr<Component> clone() const override { return std::make_unique<FollowScript>(*this); }
-
     void fields(Fields& f) override {
         f.add("target", target);
         f.add("speed", speed);

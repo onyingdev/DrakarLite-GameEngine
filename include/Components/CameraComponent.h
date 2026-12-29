@@ -10,8 +10,6 @@ struct CameraComponent : Component {
     float farPlane  = 100.0f;   // farther than this isn't drawn
     bool  main      = false;    // wins over the other cameras in the scene
 
-    std::unique_ptr<Component> clone() const override { return std::make_unique<CameraComponent>(*this); }
-
     void fields(Fields& f) override {
         f.add("fov", fov);
         f.add("nearPlane", nearPlane);

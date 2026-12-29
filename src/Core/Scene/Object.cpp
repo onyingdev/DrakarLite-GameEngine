@@ -10,8 +10,8 @@ void Object::copyTo(Object& live) const
     live.name = name;
 
     for (const auto& component : components) {
-        auto copy = component->clone();
-        copy->owner = &live;   // clone copied the old owner
+        auto copy = component->copy(*component);
+        copy->owner = &live;   // the old owner was copied too
         live.components.push_back(std::move(copy));
     }
 

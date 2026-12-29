@@ -10,8 +10,6 @@ struct PlayerScript : Script {
     float jumpSpeed   = 0.0f;
     Transform3D startPlace;     // for Reset
 
-    std::unique_ptr<Component> clone() const override { return std::make_unique<PlayerScript>(*this); }
-
     void fields(Fields& f) override {
         f.add("walkSpeed", walkSpeed);
         f.add("sprintSpeed", sprintSpeed);

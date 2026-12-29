@@ -8,8 +8,6 @@ struct ViewportCamera : EngineScript {
     float fastSpeed       = 15.0f;
     float degreesPerPixel = 0.2f;
 
-    std::unique_ptr<Component> clone() const override { return std::make_unique<ViewportCamera>(*this); }
-
     void fields(Fields& f) override {
         f.add("speed", speed);
         f.add("fastSpeed", fastSpeed);

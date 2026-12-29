@@ -20,7 +20,7 @@ struct Object {
     // adds a new T and returns it, so its values can be set
     template<typename T>
     T* addComponent() {
-        auto component = std::make_unique<T>();
+        auto component = makeComponent<T>();
         component->owner = this;
         T* result = component.get();
         components.push_back(std::move(component));

@@ -8,8 +8,6 @@ struct MouseTurn : EngineScript {
     std::string target;             // name of the object to turn
     float degreesPerPixel = 0.5f;
 
-    std::unique_ptr<Component> clone() const override { return std::make_unique<MouseTurn>(*this); }
-
     void fields(Fields& f) override {
         f.add("target", target);
         f.add("degreesPerPixel", degreesPerPixel);

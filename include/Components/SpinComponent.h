@@ -6,8 +6,6 @@
 struct SpinComponent : Component {
     float speed = 50.0f;   // degrees per second
 
-    std::unique_ptr<Component> clone() const override { return std::make_unique<SpinComponent>(*this); }
-
     void fields(Fields& f) override { f.add("speed", speed); }
 
     void update(float dt) override {
