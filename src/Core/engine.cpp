@@ -125,6 +125,19 @@ void Engine::frame() {
 
     m_world.update(m_deltaTime);
 
+    // playing locks the mouse in the game. FreeCursor gives it back, a click on the picture locks it again
+    // clicks on a panel don't count, the mouse device already leaves those out
+    if (m_input.pressed("FreeCursor")) m_cursorFree = true;
+    if (m_input.pressed("LockCursor")) m_cursorFree = false;
+    if (!m_world.live || m_world.paused) m_cursorFree = false;   // so play and resume lock it
+
+    const bool lockCursor = m_world.live && !m_world.paused && m_world.lockCursor && !m_cursorFree;
+    m_window->lockCursor(lockCursor);
+
+    // the hidden mouse still moves, the panels must not react to it
+    if (lockCursor) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    else            ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+
     m_renderer->beginScene();    // clear to the teal colour
     m_shader->use();
 

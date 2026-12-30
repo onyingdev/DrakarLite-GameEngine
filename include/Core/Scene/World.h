@@ -13,8 +13,13 @@ struct World {
     std::shared_ptr<Scene> next;   // waits here until the next update, see open
     bool paused = false;           // time stands still, but scripts still run, so a pause menu can react
 
+    // playing hides the mouse and keeps it in the game. Every play starts with true, a script with a menu can change it
+    //   world().lockCursor = false;
+    bool lockCursor = true;
+
     void play() {
         paused = false;
+        lockCursor = true;   // before start, so a script can already change it there
         live = root->makeLive();
         live->start();
     }

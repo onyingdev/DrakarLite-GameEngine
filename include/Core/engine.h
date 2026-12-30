@@ -100,7 +100,7 @@ private:
     float m_deltaTime      = 0.0f;
     float m_lastFrame      = 0.0f;
     bool  m_running        = true;
-    bool  m_cursorCaptured = true;
+    bool  m_cursorFree     = true;    // the user took the mouse back while playing. True at first: the game starts by itself, a click on it locks the mouse
 
     //managers
     FileManager                     m_files;   // first, the others load their files through it

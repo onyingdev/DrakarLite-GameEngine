@@ -29,6 +29,9 @@ class IWindow {
         // window mode and vsync, also while running. The size is only used in Fullscreen
         virtual void apply(const WindowSettings& settings) = 0;
 
+        // true hides the mouse and keeps it in the window. It still reports how far it moves, without stopping at the edge
+        virtual void lockCursor(bool lock) = 0;
+
         virtual double time() const = 0;
 
         // the devices this window can read, ready for the InputManager. Call it once

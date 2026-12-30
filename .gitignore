@@ -5,3 +5,5 @@ imgui.ini
 
 # each computer has its own, the engine makes it
 settings.yaml
+
+.vscode/
