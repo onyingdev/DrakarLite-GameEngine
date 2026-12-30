@@ -48,6 +48,8 @@ GLModel::GLModel(const ModelData& data)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glBindTexture(GL_TEXTURE_2D, 0);
 
+    glGenBuffers(1, &m_matrices);
+
     m_meshes.reserve(data.meshes.size());
     for (const MeshData& md : data.meshes) {
         m_meshes.emplace_back(md.vertices, md.indices);
@@ -62,19 +64,39 @@ GLModel::~GLModel()
 {
     if (!m_textures.empty()) glDeleteTextures(static_cast<GLsizei>(m_textures.size()), m_textures.data());
     if (m_whiteTexture) glDeleteTextures(1, &m_whiteTexture);
+    if (m_matrices) glDeleteBuffers(1, &m_matrices);
+}
+
+void GLModel::bindTexture(size_t mesh) const
+{
+    const int texture = m_meshTexture[mesh];
+    if (texture >= 0 && texture < static_cast<int>(m_textures.size()))
+        glBindTexture(GL_TEXTURE_2D, m_textures[texture]);
+    else
+        glBindTexture(GL_TEXTURE_2D, m_whiteTexture);
 }
 
 void GLModel::Draw() const
 {
     glActiveTexture(GL_TEXTURE0);
     for (size_t i = 0; i < m_meshes.size(); i++) {
-        const int texture = m_meshTexture[i];
-        if (texture >= 0 && texture < static_cast<int>(m_textures.size()))
-            glBindTexture(GL_TEXTURE_2D, m_textures[texture]);
-        else
-            glBindTexture(GL_TEXTURE_2D, m_whiteTexture);
-
+        bindTexture(i);
         m_meshes[i].Draw();
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void GLModel::DrawInstanced(const std::vector<glm::mat4>& matrices) const
+{
+    if (matrices.empty()) return;
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_matrices);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, matrices.size() * sizeof(glm::mat4), matrices.data(), GL_STREAM_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_matrices);   // binding = 0 in basic.vs
+
+    glActiveTexture(GL_TEXTURE0);
+    for (size_t i = 0; i < m_meshes.size(); i++) {
+        bindTexture(i);
+        m_meshes[i].DrawInstanced(static_cast<GLsizei>(matrices.size()));
     }
     glBindTexture(GL_TEXTURE_2D, 0);
 }

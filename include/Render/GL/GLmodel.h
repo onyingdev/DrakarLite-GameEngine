@@ -15,10 +15,14 @@ class GLModel : public IModel {
         GLModel& operator=(const GLModel&) = delete;
 
         void Draw() const override;
+        void DrawInstanced(const std::vector<glm::mat4>& matrices) const override;
 
     private:
+        void bindTexture(size_t mesh) const;
+
         std::vector<GLMesh> m_meshes;
         std::vector<int>    m_meshTexture;
         std::vector<GLuint> m_textures;
         GLuint              m_whiteTexture = 0;
+        GLuint              m_matrices = 0;   // for DrawInstanced, filled again on every call
 };

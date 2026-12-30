@@ -73,6 +73,13 @@ class GLMesh : public IMesh {
             glBindVertexArray(0);
         }
 
+        void DrawInstanced(GLsizei amount) const
+        {
+            glBindVertexArray(m_vao);
+            glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, amount);
+            glBindVertexArray(0);
+        }
+
     private:
         //Clear buffers
         void release()
