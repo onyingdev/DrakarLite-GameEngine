@@ -4,6 +4,8 @@
 #include <vector>
 #include "Core/Services/IInputDevice.h"
 
+struct WindowSettings;
+
 using GLLoaderFn = void* (*)(const char* name);
 
 //this is an architectural change. previous version (original engine) used an 
@@ -24,6 +26,9 @@ class IWindow {
         virtual int width() const = 0;
         virtual int height() const = 0;
         
+        // window mode and vsync, also while running. The size is only used in Fullscreen
+        virtual void apply(const WindowSettings& settings) = 0;
+
         virtual double time() const = 0;
 
         // the devices this window can read, ready for the InputManager. Call it once

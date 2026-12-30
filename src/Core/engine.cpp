@@ -22,6 +22,7 @@
 #include "Components/CameraComponent.h"
 
 //editor
+#include "Editor/Panels/GamePanel.h"
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
@@ -39,11 +40,12 @@ void Engine::init() {
 
     // before anything loads a file. Later mods are added after it, so theirs win
     m_files.addSource("assets", "assets", true);
-    m_files.addSource("config", "app/Config");
+    m_files.addSource("config", "app/Config", true);
     m_files.scan();
 
-    //load config core
-    //read engine settings and other debug settings
+    // the first start has no settings file yet, so it makes one with the defaults
+    if (m_files.exists("config/settings.yaml")) m_settings.load(m_files, "config/settings.yaml");
+    else                                        m_settings.save(m_files, "config/settings.yaml");
 
     //build window
     
@@ -56,8 +58,10 @@ void Engine::init() {
     // editor: ImGui needs both the window and the renderer
     ImGui::CreateContext();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
+    ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;   // dragging on the game's picture must not move its panel
     m_window->initUI();
     m_renderer->initUI();
+    m_gamePanel = m_editor.addPanel<GamePanel>();
     m_editor.addPanel<StatsPanel>();
     m_editor.addPanel<SceneTreePanel>();
     m_editor.addPanel<InspectorPanel>();
@@ -106,8 +110,17 @@ void Engine::frame() {
     if (m_world.live) m_input.open("Gameplay");
     else              m_input.close("Gameplay");
 
+    // on top of Gameplay, so the player stops listening. Here, so it works for the key and the toolbar
+    if (m_world.paused) m_input.open("Pause");
+    else                m_input.close("Pause");
+
     m_input.update(m_window->time());
     if (m_input.pressed("Quit")) requestQuit();
+    if (m_input.pressed("ToggleFullscreen")) {
+        WindowSettings window = m_settings.window;
+        window.mode = window.mode == WindowMode::Windowed ? WindowMode::Borderless : WindowMode::Windowed;
+        setWindow(window);
+    }
 
     m_world.update(m_deltaTime);
 
@@ -130,9 +143,7 @@ void Engine::frame() {
             object->draw(glm::mat4(1.0f), *m_shader);
     }
 
-    m_renderer->finishWindow();  // copy the finished picture onto the window
-
-    // canvas goes last, straight onto the window. A box looks through the camera
+    // canvas goes last, on top of the scene. A box looks through the camera
     // in its own scene. Without one it gets a default camera, a few steps back and slightly above
     // for now only the 3D content of top-level boxes: 2D objects need a 2D shader
     for (const auto& object : m_world.active().canvasObjects) {
@@ -165,6 +176,8 @@ void Engine::frame() {
         }
     }
 
+    m_renderer->finishWindow(!m_gamePanel->open);
+
     // the editor goes over everything
     m_renderer->beginUI();
     m_window->beginUI();
@@ -176,6 +189,13 @@ void Engine::frame() {
 
     m_window->swapBuffers();     // show it
     m_window->pollEvents();      // answer the OS, handle X and resize
+}
+
+void Engine::setWindow(const WindowSettings& window) {
+    if (!m_window) return;   // Testing uses the editor without init, so there is no window here
+    m_settings.window = window;
+    m_window->apply(window);
+    m_settings.save(m_files, "config/settings.yaml");
 }
 
 void Engine::shutdown() {
@@ -210,5 +230,5 @@ std::unique_ptr<IRenderer> Engine::createRenderer(const RendererCreateInfo& info
 
 std::unique_ptr<IWindow> Engine::createWindow(const WindowSettings& settings) {
     // only GLFW for now; another platform becomes another case here
-    return std::make_unique<GLFWWindow>(settings.width, settings.height, settings.title.c_str());
+    return std::make_unique<GLFWWindow>(settings);
 }

@@ -38,7 +38,7 @@ void OpenGLRenderer::init(const RendererCreateInfo& info) {
 
     glGenTextures(1, &m_colorTexture);
     glBindTexture(GL_TEXTURE_2D, m_colorTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, m_renderWidth, m_renderHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, m_renderWidth, m_renderHeight, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);   // no alpha: ImGui would see through it
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_colorTexture, 0);
@@ -66,31 +66,12 @@ void OpenGLRenderer::beginScene() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 }
 
-void OpenGLRenderer::finishWindow() {
-    // biggest size that fits the window without stretching the picture
-    float scale = std::min((float)m_width / m_renderWidth, (float)m_height / m_renderHeight);
-    m_pictureWidth  = (int)(m_renderWidth * scale);
-    m_pictureHeight = (int)(m_renderHeight * scale);
-    m_pictureX = (m_width - m_pictureWidth) / 2;
-    m_pictureY = (m_height - m_pictureHeight) / 2;
-
-    glBindFramebuffer(GL_FRAMEBUFFER, 0); // 0 = the real window
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // black bars
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo);
-    glBlitFramebuffer(0, 0, m_renderWidth, m_renderHeight,
-                      m_pictureX, m_pictureY, m_pictureX + m_pictureWidth, m_pictureY + m_pictureHeight,
-                      GL_COLOR_BUFFER_BIT, GL_LINEAR);
-}
-
 void OpenGLRenderer::beginCanvasBox(const glm::vec2& position, const glm::vec2& size) {
     int w = (int)size.x;
     int h = (int)size.y;
-    int x = m_pictureX + (int)(position.x * m_pictureWidth);
-    int y = m_pictureY + m_pictureHeight - (int)(position.y * m_pictureHeight) - h; // OpenGL counts y from the bottom
+    int x = (int)(position.x * m_renderWidth);
+    int y = m_renderHeight - (int)(position.y * m_renderHeight) - h; // OpenGL counts y from the bottom
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0); // the real window
     glViewport(x, y, w, h);
 
     // forget the depth of this box only, so nothing drawn earlier can cover it
@@ -98,6 +79,23 @@ void OpenGLRenderer::beginCanvasBox(const glm::vec2& position, const glm::vec2& 
     glEnable(GL_SCISSOR_TEST);
     glClear(GL_DEPTH_BUFFER_BIT);
     glDisable(GL_SCISSOR_TEST);
+}
+
+void OpenGLRenderer::finishWindow(bool showPicture) {
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); // 0 = the real window
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f); // black bars
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (!showPicture) return;
+
+    // biggest size that fits the window without stretching the picture
+    float scale = std::min((float)m_width / m_renderWidth, (float)m_height / m_renderHeight);
+    int w = (int)(m_renderWidth * scale);
+    int h = (int)(m_renderHeight * scale);
+    int x = (m_width - w) / 2;
+    int y = (m_height - h) / 2;
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo);
+    glBlitFramebuffer(0, 0, m_renderWidth, m_renderHeight, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 }
 
 void OpenGLRenderer::initUI()     { ImGui_ImplOpenGL3_Init("#version 460"); }

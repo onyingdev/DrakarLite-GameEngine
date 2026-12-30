@@ -11,7 +11,13 @@
 // rapidyaml's types, only named here. SceneFiles.cpp is the only file that includes it
 namespace c4::yml { class ConstNodeRef; class Tree; }
 
-// loads .gobj and .scn files. Asking for the same file twice gives the same one back, so it's shared, never copied
+// one loaded file, to know at saving if something changed
+struct SavedFile {
+    std::string disk;      // the text in the file. Different later = someone else changed it
+    std::string written;   // what we would write for it. Different later = changed in the editor
+};
+
+// loads and saves .gobj and .scn files. Asking for the same file twice gives the same one back, so it's shared, never copied
 // a mistake in a file never stops the engine: it says what is wrong and goes on without that part
 struct SceneFiles {
     FileManager& files;
@@ -19,6 +25,7 @@ struct SceneFiles {
     std::map<std::string, std::shared_ptr<Scene>> scenes;
     std::map<std::string, std::unique_ptr<IModel>> models;        // clear it before the window closes, they live on the graphics card
     std::set<std::string> loading;                                // files we are in the middle of, to notice one that contains itself
+    std::map<std::string, SavedFile> saved;                       // by path, as they were at the last load or save
 
     explicit SceneFiles(FileManager& files);
 
@@ -32,9 +39,18 @@ struct SceneFiles {
 
     // one model per file, however many objects show it. Null if it can't be loaded
     //   mesh->model = scenes.loadModel("assets/models/Cube/Cube.gltf", "assets/objects/car.gobj");
-    const IModel* loadModel(const std::string& file, const std::string& user);
+    const IModel* loadModel(const std::string& file, const std::string& user = "");
+
+    // writes every loaded scene and object file that changed, the others aren't touched. False if one couldn't be saved
+    // it saves the recipe, so nothing that happened while playing. Only values that aren't the default are written
+    // the comment lines at the top of a file stay, the other comments are lost
+    //   if (!scenes.save()) ...   // it already says why
+    bool save();
 
     // ----- inside, only the functions above need these
+
+    void remember(const std::string& path, const std::string& written);
+    bool saveFile(const std::string& path, const std::string& written);
 
     // reads the file into tree and adds it to loading. False if that didn't work
     bool open(const std::string& path, c4::yml::Tree& tree);

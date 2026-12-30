@@ -15,7 +15,11 @@ struct ComponentTypes {
     template<typename T>
     void add(const std::string& name) {
         if (makers.contains(name)) std::cerr << "[Components] two components are called \"" << name << "\", only one of them will work\n";
-        makers[name] = [] { return makeComponent<T>(); };
+        makers[name] = [name] {
+            auto component = makeComponent<T>();
+            component->typeName = name;
+            return component;
+        };
     }
 };
 

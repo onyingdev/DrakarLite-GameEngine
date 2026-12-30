@@ -17,6 +17,7 @@
 // only named here, engine.cpp includes them. So a script can include this file without OpenGL or GLFW
 class IRenderer;
 class IShader;
+struct GamePanel;
 
 //the original engine feature different engine modes depending of release or development
 
@@ -46,6 +47,14 @@ public:
     Editor&       editor()   { return m_editor; }
     IWindow&      window()   { return *m_window; }
     IRenderer&    renderer() { return *m_renderer; }
+
+    const EngineSettings& settings() const { return m_settings; }
+
+    // changes the window mode or vsync right away, and saves it for the next start
+    //   WindowSettings window = engine.settings().window;
+    //   window.mode = WindowMode::Borderless;
+    //   engine.setWindow(window);
+    void setWindow(const WindowSettings& window);
 
 // ----------------- functions
 
@@ -105,6 +114,7 @@ private:
     SceneFiles m_scenes{m_files};   // loaded objects, scenes and models
     World m_world;                  // after the scenes: its components point to their models
     Editor m_editor;
+    GamePanel* m_gamePanel = nullptr;   // the editor owns it. Closed, the picture goes straight on the window
 
 // ------------- factory creator functions
 

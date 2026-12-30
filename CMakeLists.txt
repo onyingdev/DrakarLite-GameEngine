@@ -26,6 +26,7 @@ file(GLOB GAME_SCRIPTS      CONFIGURE_DEPENDS assets/scripts/*.cpp)
 # shared (.dll / .so), so the programs and later the compiled scripts all use the same engine
 add_library(DrakarEngine SHARED
     ${ENGINE_COMPONENTS}
+    src/Core/Config/EngineSettings.cpp
     src/Core/FileManager.cpp
     src/Core/InputManager.cpp
     src/Core/Yaml.cpp
@@ -38,6 +39,7 @@ add_library(DrakarEngine SHARED
     src/Core/Services/GLFWKeyboard.cpp
     src/Core/Services/GLFWMouse.cpp
     src/Editor/Editor.cpp
+    src/Editor/Panels/GamePanel.cpp
     src/Editor/Panels/InspectorPanel.cpp
     src/Editor/Panels/SceneTreePanel.cpp
     src/Editor/Panels/StatsPanel.cpp

@@ -35,6 +35,14 @@ Dotted arrows are drawing. A scene has no `draw`, so the engine goes through its
 | `makeLive()` | Returns a separate copy to play with, so Stop can go back to the original. |
 | `find(name)` | The first GameObject with that name, or null. Looks in children, but not in nested scenes or canvas objects. |
 
+## Saving
+
+**File > Save** or Ctrl+S writes every scene and object file that changed in the editor. It saves the original and not the playing copy, so what happens while playing is never saved.
+
+- Only values that differ from the default are written.
+- Comment lines at the top of a file stay. Other comments are lost when that file is saved.
+- A file isn't saved if it was changed outside the engine, or if a part of it couldn't be read. The terminal says which one.
+
 ## Several scenes at once
 
 The world has one main scene, and every other scene of the game is nested inside it (the tools scene is separate). All of them start, update and draw together. This works for several levels in one world, or for a 2D level where each layer is a scene:

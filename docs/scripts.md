@@ -57,7 +57,7 @@ classDiagram
 | `tick(dt)` | Write the code in here, whatever is inside gets called every frame. |
 | `canRun()` | Says whether the script may run. Usually you don't have to touch this one, but you can override the rule if needed, check ViewportCamera. |
 | `copy` | From `Component`. Each time we press Play the engine copies the scripts, so the game changes the copy and Stop can go back to the original. This is automatic, you never write or call it. |
-| `fields(f)` | From `Component`. Lists the values a scene or object file may set. Optional. |
+| `fields(f)` | From `Component`. Lists the values a scene or object file may set. The inspector shows the same list. Optional. |
 | `start()` | From `Component`. Runs once at the start of the script or at the start of the engine. Optional. |
 
 | Function | Returns |

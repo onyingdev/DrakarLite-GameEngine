@@ -23,7 +23,7 @@ void CubeSpawner::handOut(Entity cube) {
 }
 
 void CubeSpawner::start() {
-    for (int i = 0; i < (int)count; i++) handOut(pool()->entities.create());
+    for (int i = 0; i < count; i++) handOut(pool()->entities.create());
 }
 
 void CubeSpawner::tick(float /*dt*/) {
