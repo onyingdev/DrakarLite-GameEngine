@@ -9,12 +9,16 @@ struct CameraComponent : Component {
     float nearPlane = 0.1f;     // closer than this isn't drawn
     float farPlane  = 100.0f;   // farther than this isn't drawn
     bool  main      = false;    // wins over the other cameras in the scene
+    bool  orthographic = false;   // no depth: far things look as big as near ones
+    float height       = 10.0f;   // orthographic only: how much of the world fits top to bottom
 
     void fields(Fields& f) override {
         f.add("fov", fov);
         f.add("nearPlane", nearPlane);
         f.add("farPlane", farPlane);
         f.add("main", main);
+        f.add("orthographic", orthographic);
+        f.add("height", height);
     }
 
     // world = where the camera is, its parents included
