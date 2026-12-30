@@ -27,6 +27,7 @@ file(GLOB GAME_SCRIPTS      CONFIGURE_DEPENDS assets/scripts/*.cpp)
 add_library(DrakarEngine SHARED
     ${ENGINE_COMPONENTS}
     src/Core/Config/EngineSettings.cpp
+    src/Core/Collision.cpp
     src/Core/FileManager.cpp
     src/Core/InputManager.cpp
     src/Core/Yaml.cpp

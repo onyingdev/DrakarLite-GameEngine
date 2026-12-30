@@ -32,6 +32,9 @@ struct FieldDrawer : Fields {
             changed = true;
         }
     }
+    void add(const std::string& name, glm::vec2& value) override {
+        if (ImGui::DragFloat2(name.c_str(), &value.x, 0.05f)) changed = true;
+    }
     void add(const std::string& name, glm::vec3& value) override {
         if (ImGui::DragFloat3(name.c_str(), &value.x, 0.05f)) changed = true;
     }

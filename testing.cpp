@@ -1,12 +1,18 @@
 // where new features are tried out before they move into the engine
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <omp.h>
 
@@ -21,10 +27,14 @@
 #include <ryml_std.hpp>   // std::string for ryml
 
 #include "Components/CameraComponent.h"
+#include "Components/ColliderComponent.h"
 #include "Components/HealthComponent.h"
+#include "Components/HurtBoxComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/RaycastComponent.h"
 #include "Components/SpinComponent.h"
 #include "Core/engine.h"
+#include "Core/Collision.h"
 #include "Core/FileManager.h"
 #include "Core/Scene/ComponentTypes.h"
 #include "Core/Scene/EntityObjects.h"
@@ -502,12 +512,500 @@ void testEntities() {
     std::cout << "----\n";
 }
 
+// ---------------- collisions
+
+// world must not be playing. It's empty again afterwards
+void testCollisions(World& world) {
+    std::cout << "---- collisions\n";
+    auto nearly = [](glm::vec3 a, glm::vec3 b) { return glm::length(a - b) < 0.01f; };
+
+    // how far a has to move to get out of b
+    auto out = [](const ColliderShape& a, glm::vec3 at, const ColliderShape& b, const ShapePose& there) {
+        const Contact contact = a.collide(b, { .position = at }, there);
+        return -contact.normal * contact.penetration;
+    };
+
+    // ----- shapes. b is in the middle of the world, unless it says something else
+    const BoxShape box;         // 1 wide
+    const SphereShape ball;     // also 1 wide
+    check("box out of box, the shortest way", nearly(out(box, glm::vec3(0.2f, 0.9f, 0.0f), box, {}), glm::vec3(0.0f, 0.1f, 0.0f)));
+    check("sphere out of box", nearly(out(ball, glm::vec3(0.8f, 0.0f, 0.0f), box, {}), glm::vec3(0.2f, 0.0f, 0.0f)));
+    check("box out of sphere", nearly(out(box, glm::vec3(0.8f, 0.0f, 0.0f), ball, {}), glm::vec3(0.2f, 0.0f, 0.0f)));
+    check("a sphere deep inside a box gets out", nearly(out(ball, glm::vec3(0.4f, 0.0f, 0.0f), box, {}), glm::vec3(0.6f, 0.0f, 0.0f)));
+    check("sphere out of sphere", nearly(out(ball, glm::vec3(0.8f, 0.0f, 0.0f), ball, {}), glm::vec3(0.2f, 0.0f, 0.0f)));
+    check("a sphere passes a box's corner", !ball.collide(box, { .position = glm::vec3(0.9f, 0.9f, 0.0f) }, {}).hit);
+    check("nothing touches = no contact", !box.collide(box, { .position = glm::vec3(3.0f, 0.0f, 0.0f) }, {}).hit);
+
+    // ----- turned boxes. At 45 degrees a box 1 wide reaches 0.707 to its corners
+    const OBBShape turning;
+    Transform3D turn;
+    turn.rotation.y = 45.0f;
+    const ShapePose turned{ .axes = glm::mat3_cast(turn.orientation()) };
+    check("box out of a turned box's corner", nearly(out(box, glm::vec3(1.1f, 0.0f, 0.0f), turning, turned), glm::vec3(0.107f, 0.0f, 0.0f)));
+    const Contact corner = turning.collide(box, turned, { .position = glm::vec3(1.1f, 0.0f, 0.0f) });
+    check("the turned box looks the other way", nearly(corner.normal * corner.penetration, glm::vec3(0.107f, 0.0f, 0.0f)));
+    check("two boxes turned the same way", !turning.collide(turning, { .position = glm::vec3(0.8f, 0.0f, 0.8f), .axes = turned.axes }, turned).hit);
+    check("a box that never turns ignores it", !box.collide(box, { .position = glm::vec3(1.1f, 0.0f, 0.0f) }, turned).hit);
+    check("sphere out of a turned box's side", nearly(out(ball, glm::vec3(0.6f, 0.0f, 0.6f), turning, turned), glm::vec3(0.107f, 0.0f, 0.107f)));
+
+    // ----- planes
+    PlaneShape ground;
+    check("one sided: passes from behind", !box.collide(ground, { .position = glm::vec3(0.0f, -0.2f, 0.0f) }, {}).hit);
+    check("one sided: stopped at the front", nearly(out(box, glm::vec3(0.0f, 0.2f, 0.0f), ground, {}), glm::vec3(0.0f, 0.3f, 0.0f)));
+    ground.oneSided = false;
+    check("infinite plane: back up from below", nearly(out(box, glm::vec3(100.0f, -2.0f, 0.0f), ground, {}), glm::vec3(0.0f, 2.5f, 0.0f)));
+    PlaneShape sheet(glm::vec3(0.0f, 2.0f, 0.0f), false);
+    sheet.halfExtents = glm::vec2(5.0f, 1.0f);
+    sheet.oneSided    = false;
+    check("on a sheet", box.collide(sheet, { .position = glm::vec3(4.0f, 0.2f, 0.0f) }, {}).hit);
+    check("past its edges", !box.collide(sheet, { .position = glm::vec3(6.0f, 0.2f, 0.0f) }, {}).hit && !box.collide(sheet, { .position = glm::vec3(0.0f, 0.2f, 2.0f) }, {}).hit);
+    check("two sided: out on its own side", nearly(out(box, glm::vec3(0.0f, -0.2f, 0.0f), sheet, {}), glm::vec3(0.0f, -0.3f, 0.0f)));
+    check("a box against a slanted plane, out of its corner", nearly(out(turning, glm::vec3(0.0f), PlaneShape(glm::vec3(1.0f, 0.0f, 1.0f)), {}), glm::vec3(0.5f, 0.0f, 0.5f)));
+
+    // ----- every copy has a shape of its own
+    auto original = makeComponent<ColliderComponent>();
+    original->shape = std::make_unique<SphereShape>(2.0f);
+    auto copied = original->copy(*original);
+    static_cast<SphereShape&>(*original->shape).radius = 3.0f;
+    const auto* copiedBall = dynamic_cast<const SphereShape*>(static_cast<const ColliderComponent&>(*copied).shape.get());
+    check("a copied collider keeps its shape", copiedBall && copiedBall->radius == 2.0f);
+
+    // ----- the component, in a small level: ground, a wall inside a moved parent, and a ramp up towards -X
+    auto level = std::make_shared<Scene>();
+    auto add = [](std::vector<std::unique_ptr<GameObject>>& objects, const std::string& name, const ColliderShape& shape, glm::vec3 position) {
+        auto object = std::make_unique<GameObject>();
+        object->name = name;
+        object->transform.position = position;
+        object->addComponent<ColliderComponent>()->shape = shape.copy();
+        objects.push_back(std::move(object));
+        return objects.back().get();
+    };
+    add(level->gameObjects, "ground", ground, glm::vec3(0.0f));
+
+    auto house = std::make_unique<GameObject>();
+    house->transform.position = glm::vec3(1.0f, 0.0f, 0.0f);
+    add(house->children, "wall", box, glm::vec3(2.0f, 1.0f, 0.0f))->transform.scale = glm::vec3(0.2f, 2.0f, 100.0f);   // from x 2.9 to 3.1
+    level->gameObjects.push_back(std::move(house));
+
+    PlaneShape rampShape(glm::vec3(0.0f, 1.0f, 0.0f), false);
+    rampShape.halfExtents = glm::vec2(10.0f);
+    GameObject* ramp = add(level->gameObjects, "ramp", rampShape, glm::vec3(-20.0f, 2.0f, 0.0f));
+    ramp->transform.rotation.z = -26.57f;
+
+    add(level->gameObjects, "sphere", ball, glm::vec3(0.0f, 3.0f, 0.0f));
+    add(level->gameObjects, "box", box, glm::vec3(0.0f, 3.0f, 0.0f));
+
+    for (const std::string shape : { "sphere", "box" }) {
+        world.root = level;
+        world.play();   // fresh copies, so both start at the same place
+        const std::string other = shape == "sphere" ? "box" : "sphere";
+        world.live->find(other)->transform.position = glm::vec3(0.0f, 50.0f, 0.0f);   // out of the way
+
+        GameObject* walker = world.live->find(shape);
+        auto* collider = walker->getComponent<ColliderComponent>();
+        glm::vec3& position = walker->transform.position;
+        float fall = 0.0f;
+        auto walk = [&](glm::vec3 speed, int frames) {
+            for (int i = 0; i < frames; i++) {
+                fall -= 9.81f / 60.0f;
+                collider->move((speed + glm::vec3(0.0f, fall, 0.0f)) / 60.0f);
+                if (collider->onGround) fall = 0.0f;
+            }
+        };
+
+        walk(glm::vec3(0.0f), 120);
+        check(shape + " lands on the ground", collider->onGround && nearly(position, glm::vec3(0.0f, 0.5f, 0.0f)));
+        walk(glm::vec3(3.0f, 0.0f, 3.0f), 120);
+        check(shape + " stops at a wall and slides along it", std::abs(position.x - 2.4f) < 0.01f && position.z > 5.0f);
+        collider->move(glm::vec3(20.0f, 0.0f, 0.0f));
+        check(shape + " can't jump through it, however fast", std::abs(position.x - 2.4f) < 0.01f);
+        collider->move(glm::vec3(0.0f, 0.1f, 0.0f));
+        check(shape + " leaves the ground", !collider->onGround && position.y > 0.55f);
+
+        position = glm::vec3(-20.0f, 4.0f, 0.0f);
+        fall = 0.0f;
+        walk(glm::vec3(0.0f), 120);
+        const glm::vec3 before = position;
+        walk(glm::vec3(0.0f), 120);
+        check(shape + " stands still on a ramp", collider->onGround && nearly(position, before));
+        walk(glm::vec3(-3.0f, 0.0f, 0.0f), 120);
+        check(shape + " walks up a ramp", position.y > before.y + 2.5f);
+        world.stop();
+    }
+    world.root.reset();
+    std::cout << "----\n";
+}
+
+// ---------------- hurt boxes
+
+// counts what it's told
+struct TriggerCounter : Component {
+    int entered = 0, stayed = 0, left = 0;
+    void onTriggerEnter(HurtBoxComponent&) override { entered++; }
+    void onTriggerStay(HurtBoxComponent&) override  { stayed++; }
+    void onTriggerExit(HurtBoxComponent&) override  { left++; }
+};
+
+void testHurtBoxes() {
+    std::cout << "---- hurt boxes\n";
+    Scene level;
+    auto add = [&](glm::vec3 position) {
+        auto object = std::make_unique<GameObject>();
+        object->transform.position = position;
+        object->addComponent<HurtBoxComponent>();
+        object->addComponent<TriggerCounter>();
+        level.gameObjects.push_back(std::move(object));
+        return level.gameObjects.back().get();
+    };
+    GameObject* player = add(glm::vec3(5.0f, 0.0f, 0.0f));
+    GameObject* coin   = add(glm::vec3(0.0f));
+    auto* playerBox = player->getComponent<HurtBoxComponent>();
+    auto* coinBox   = coin->getComponent<HurtBoxComponent>();
+    auto* told      = player->getComponent<TriggerCounter>();
+    auto* coinTold  = coin->getComponent<TriggerCounter>();
+
+    updateHurtBoxes(level);
+    check("far away = nothing", told->entered == 0 && playerBox->touching.empty());
+    player->transform.position.x = 0.8f;
+    updateHurtBoxes(level);
+    check("both are told when they touch", told->entered == 1 && coinTold->entered == 1 && told->stayed == 0);
+    updateHurtBoxes(level);
+    updateHurtBoxes(level);
+    check("then they stay", told->entered == 1 && told->stayed == 2 && playerBox->touching.size() == 1);
+    player->transform.position.x = 5.0f;
+    updateHurtBoxes(level);
+    updateHurtBoxes(level);
+    check("leaving is told once", told->left == 1 && coinTold->left == 1 && playerBox->touching.empty());
+
+    player->transform.position.x = 0.0f;
+    coinBox->layer = 2;
+    playerBox->mask = 1;   // doesn't look for 2
+    updateHurtBoxes(level);
+    check("the mask leaves it out", told->entered == 1 && coinTold->entered == 1);
+    playerBox->mask = 1 + 2;
+    updateHurtBoxes(level);
+    check("the mask lets it in", told->entered == 2 && coinTold->entered == 2);
+
+    level.gameObjects.pop_back();   // the coin
+    check("a deleted one is forgotten", playerBox->touching.empty());
+    updateHurtBoxes(level);
+    check("and doesn't count as leaving", told->left == 1);
+    std::cout << "----\n";
+}
+
+// ---------------- raycasts
+
+// counts what it's told
+struct RayCounter : Component {
+    int entered = 0, left = 0;
+    void onRayEnter(RaycastComponent&) override { entered++; }
+    void onRayExit(RaycastComponent&, GameObject&) override { left++; }
+};
+
+void testRaycasts() {
+    std::cout << "---- raycasts\n";
+    const glm::vec3 right(1.0f, 0.0f, 0.0f), up(0.0f, 1.0f, 0.0f), down(0.0f, -1.0f, 0.0f);
+    auto almost = [](float a, float b) { return std::abs(a - b) < 0.001f; };
+    auto same = [](glm::vec3 a, glm::vec3 b) { return glm::length(a - b) < 0.001f; };
+
+    // one shape at 0, 0, 0
+    const ShapePose here;
+    ShapePose turned;   // 45 degrees, so an edge points at the ray
+    turned.axes = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
+    const BoxShape box;
+    const OBBShape obb;
+    const SphereShape ball;
+    RayHit hit = box.raycast(glm::vec3(-5.0f, 0.2f, 0.0f), right, here);
+    check("ray hits a box", hit.hit && almost(hit.distance, 4.5f) && same(hit.normal, -right));
+    check("passes above it", !box.raycast(glm::vec3(-5.0f, 0.6f, 0.0f), right, here).hit);
+    check("nothing behind it", !box.raycast(glm::vec3(-5.0f, 0.0f, 0.0f), -right, here).hit);
+    hit = obb.raycast(glm::vec3(-5.0f, 0.2f, 0.0f), right, turned);
+    check("ray hits a turned box", hit.hit && almost(hit.distance, 5.0f - std::sqrt(0.5f) + 0.2f) && almost(hit.normal.y, std::sqrt(0.5f)));
+    hit = ball.raycast(glm::vec3(-5.0f, 0.3f, 0.0f), right, here);
+    check("ray hits a sphere", hit.hit && almost(hit.distance, 4.6f) && same(hit.normal, glm::vec3(-0.8f, 0.6f, 0.0f)));
+    check("passes above it", !ball.raycast(glm::vec3(-5.0f, 0.6f, 0.0f), right, here).hit);
+    check("starting inside doesn't count", !box.raycast(glm::vec3(0.1f), right, here).hit && !obb.raycast(glm::vec3(0.1f), right, turned).hit
+                                        && !ball.raycast(glm::vec3(0.1f), right, here).hit);
+
+    PlaneShape plane;
+    hit = plane.raycast(glm::vec3(100.0f, 3.0f, 0.0f), down, here);
+    check("ray hits the ground", hit.hit && almost(hit.distance, 3.0f) && same(hit.normal, up));
+    check("not from behind", !plane.raycast(glm::vec3(0.0f, -3.0f, 0.0f), up, here).hit);
+    plane.oneSided = false;
+    hit = plane.raycast(glm::vec3(0.0f, -3.0f, 0.0f), up, here);
+    check("unless it has two sides", hit.hit && same(hit.normal, down));
+    plane.infinite = false;
+    check("a sheet has edges", plane.raycast(glm::vec3(4.0f, 3.0f, 0.0f), down, here).hit && !plane.raycast(glm::vec3(6.0f, 3.0f, 0.0f), down, here).hit);
+
+    // a level: the player at 0 looks right, at a wall at 5 and a coin at 3
+    Scene level;
+    auto add = [&](glm::vec3 position) {
+        level.gameObjects.push_back(std::make_unique<GameObject>());
+        level.gameObjects.back()->transform.position = position;
+        return level.gameObjects.back().get();
+    };
+    GameObject* player = add(glm::vec3(0.0f));
+    player->transform.scale = glm::vec3(1.0f, 0.1f, 1.0f);
+    player->addComponent<ColliderComponent>();
+    auto* told = player->addComponent<RayCounter>();
+    auto* ray  = player->addComponent<RaycastComponent>();
+    ray->direction = glm::vec3(2.0f, 0.0f, 0.0f);   // the length doesn't matter
+    GameObject* wall = add(glm::vec3(5.0f, 0.0f, 0.0f));
+    auto* wallSolid = wall->addComponent<ColliderComponent>();
+    GameObject* coin = add(glm::vec3(3.0f, 0.0f, 0.0f));
+    coin->addComponent<HurtBoxComponent>();
+
+    updateRaycasts(level);
+    check("sees the wall, not the coin or itself", ray->hit.object == wall && almost(ray->hit.distance, 4.5f) && same(ray->hit.point, glm::vec3(4.5f, 0.0f, 0.0f)));
+    updateRaycasts(level);
+    check("told once", told->entered == 1 && told->left == 0);
+    ray->hurtBoxes = true;
+    updateRaycasts(level);
+    check("sees the coin when asked to", ray->hit.object == coin && told->entered == 2 && told->left == 1);
+    coin->transform.position.y = 2.0f;
+    ray->distance = 4.0f;
+    updateRaycasts(level);
+    check("doesn't reach the wall", !ray->hit.object && told->left == 2);
+    ray->distance = 100.0f;
+    wallSolid->layer = 2;
+    ray->mask = 1;
+    updateRaycasts(level);
+    check("the mask leaves it out", !ray->hit.object);
+    ray->mask = 2;
+    updateRaycasts(level);
+    check("the mask lets it in", ray->hit.object == wall);
+
+    const std::unique_ptr<GameObject> copied = player->makeLive();
+    check("a copy keeps the values, but hits nothing yet", copied->getComponent<RaycastComponent>()->mask == 2 && !copied->getComponent<RaycastComponent>()->hit.object);
+    level.gameObjects.erase(level.gameObjects.begin() + 1);   // the wall
+    check("a deleted one is forgotten", !ray->hit.object && !ray->hit.shape);
+    check("no direction = no hit", !raycast(level, glm::vec3(0.0f), glm::vec3(0.0f)).object);
+
+    coin->transform.position.y = 0.0f;
+    ray->mask = -1;
+    updateRaycasts(level);
+    level.gameObjects.erase(level.gameObjects.begin());       // the player, and its ray
+    check("a deleted ray is forgotten too", coin->getComponent<HurtBoxComponent>()->seenBy.empty());
+    std::cout << "----\n";
+}
+
+// ---------------- collision speed
+
+// from the original engine (v0), only to compare with
+namespace v0 {
+    struct SatResult {
+        bool      hit         = false;
+        glm::vec3 normal{0.0f};        // A -> B (MTV direction)
+        float     penetration = 0.0f;
+        int       type        = 0;     // 0 = A face, 1 = B face, 2 = edge-edge
+        int       aIndex      = -1;    // A face/edge axis (0..2), or -1
+        int       bIndex      = -1;    // B face/edge axis (0..2), or -1
+    };
+
+    static SatResult satBoxesEx(const glm::vec3& ca, const glm::vec3 ax[3], const glm::vec3& ha,
+                                const glm::vec3& cb, const glm::vec3 bx[3], const glm::vec3& hb) {
+        const glm::vec3 t = cb - ca;            // A center -> B center
+        SatResult r;
+        bool separated = false;
+
+        // Penetration along (possibly unnormalized) axis L. Returns false on a degenerate axis or
+        // on a separating axis (sets `separated`). Writes the oriented (A->B) unit axis + depth.
+        auto axisPen = [&](glm::vec3 L, glm::vec3& outAxis, float& outPen) -> bool {
+            const float len = glm::length(L);
+            if (len < 1e-6f) return false;      // degenerate (parallel edges) — covered by face axes
+            L /= len;
+            const float ra = ha.x*std::abs(glm::dot(ax[0],L)) + ha.y*std::abs(glm::dot(ax[1],L)) + ha.z*std::abs(glm::dot(ax[2],L));
+            const float rb = hb.x*std::abs(glm::dot(bx[0],L)) + hb.y*std::abs(glm::dot(bx[1],L)) + hb.z*std::abs(glm::dot(bx[2],L));
+            const float pen = (ra + rb) - std::abs(glm::dot(t, L));
+            if (pen < 0.0f) { separated = true; return false; }
+            outAxis = (glm::dot(t, L) < 0.0f) ? -L : L;
+            outPen  = pen;
+            return true;
+        };
+
+        // Faces first.
+        float faceMin = std::numeric_limits<float>::max();
+        glm::vec3 faceAxis(0.0f); int faceType = 0, faceA = -1, faceB = -1;
+        for (int i = 0; i < 3 && !separated; ++i) { glm::vec3 L; float p; if (axisPen(ax[i], L, p) && p < faceMin) { faceMin = p; faceAxis = L; faceType = 0; faceA = i; faceB = -1; } }
+        for (int i = 0; i < 3 && !separated; ++i) { glm::vec3 L; float p; if (axisPen(bx[i], L, p) && p < faceMin) { faceMin = p; faceAxis = L; faceType = 1; faceA = -1; faceB = i; } }
+        if (separated) return r;                 // hit stays false
+
+        // Then edges.
+        float edgeMin = std::numeric_limits<float>::max();
+        glm::vec3 edgeAxis(0.0f); int edgeA = -1, edgeB = -1;
+        for (int i = 0; i < 3 && !separated; ++i)
+            for (int j = 0; j < 3 && !separated; ++j) { glm::vec3 L; float p; if (axisPen(glm::cross(ax[i], bx[j]), L, p) && p < edgeMin) { edgeMin = p; edgeAxis = L; edgeA = i; edgeB = j; } }
+        if (separated) return r;
+
+        r.hit = true;
+        // Bias: edge only wins if clearly shallower than the best face (relative + absolute slack).
+        constexpr float kRelTol = 0.95f, kAbsTol = 0.005f;
+        if (edgeMin < faceMin * kRelTol - kAbsTol) {
+            r.normal = edgeAxis; r.penetration = edgeMin; r.type = 2; r.aIndex = edgeA; r.bIndex = edgeB;
+        } else {
+            r.normal = faceAxis; r.penetration = faceMin; r.type = faceType; r.aIndex = faceA; r.bIndex = faceB;
+        }
+        return r;
+    }
+
+    // its grid: every collider is written down in the squares it covers, so you only look in the squares around you
+    struct UniformGrid {
+        float cellSize = 2.0f;
+        std::unordered_map<uint64_t, std::vector<int>> cells;
+
+        static uint64_t key(int x, int y, int z) {
+            const uint64_t ux = uint64_t(uint32_t(x + (1 << 20))) & 0x1FFFFFull;
+            const uint64_t uy = uint64_t(uint32_t(y + (1 << 20))) & 0x1FFFFFull;
+            const uint64_t uz = uint64_t(uint32_t(z + (1 << 20))) & 0x1FFFFFull;
+            return ux | (uy << 21) | (uz << 42);
+        }
+        int cellCoord(float v) const { return int(std::floor(v / cellSize)); }
+
+        void insert(int idx, const glm::vec3& mn, const glm::vec3& mx) {
+            for (int x = cellCoord(mn.x); x <= cellCoord(mx.x); ++x)
+                for (int y = cellCoord(mn.y); y <= cellCoord(mx.y); ++y)
+                    for (int z = cellCoord(mn.z); z <= cellCoord(mx.z); ++z)
+                        cells[key(x, y, z)].push_back(idx);
+        }
+        void query(const glm::vec3& mn, const glm::vec3& mx, std::vector<int>& out) const {
+            for (int x = cellCoord(mn.x); x <= cellCoord(mx.x); ++x)
+                for (int y = cellCoord(mn.y); y <= cellCoord(mx.y); ++y)
+                    for (int z = cellCoord(mn.z); z <= cellCoord(mx.z); ++z) {
+                        auto it = cells.find(key(x, y, z));
+                        if (it != cells.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+                    }
+        }
+    };
+}
+
+// which version is faster? Only means something in a Release build
+void testCollisionSpeed(World& world) {
+    std::cout << "---- collision speed\n";
+#ifndef __OPTIMIZE__
+    std::cout << "  this build isn't optimised, so don't trust these numbers. Use the one in build-release\n";
+#endif
+    // the fastest of 5 tries in milliseconds: the others were only slowed down by something else on the computer
+    auto fastest = [](auto work) {
+        double best = 1000000.0;
+        for (int i = 0; i < 5; i++) {
+            const auto begin = std::chrono::steady_clock::now();
+            work();
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        }
+        return best;
+    };
+
+    std::srand(1);   // the same "random" numbers every time
+    auto random = [](float from, float to) { return from + (to - from) * (float)std::rand() / (float)RAND_MAX; };
+    struct Placed {
+        std::unique_ptr<ColliderShape> shape;
+        ShapePose pose;
+        Bounds bounds;
+    };
+    auto place = [&](std::unique_ptr<ColliderShape> shape, float room) {
+        Transform3D turn;
+        turn.rotation = glm::vec3(random(-180.0f, 180.0f), random(-180.0f, 180.0f), random(-180.0f, 180.0f));
+        Placed placed;
+        placed.shape = std::move(shape);
+        placed.pose.position = glm::vec3(random(-room, room), random(-1.0f, 1.0f), random(-room, room));
+        placed.pose.axes = glm::mat3_cast(turn.orientation());
+        placed.bounds = placed.shape->worldBounds(placed.pose);
+        return placed;
+    };
+    auto randomSize = [&] { return glm::vec3(random(0.2f, 0.8f), random(0.2f, 0.8f), random(0.2f, 0.8f)); };
+
+    // ----- 1. the maths of two turned boxes, close enough that about half of them touch
+    std::vector<Placed> boxes;
+    for (int i = 0; i < 400; i++) boxes.push_back(place(std::make_unique<OBBShape>(randomSize()), 0.8f));
+    int hitsNow = 0, hitsV0 = 0;
+    const double boxesNow = fastest([&] {
+        hitsNow = 0;
+        for (const Placed& a : boxes)
+            for (const Placed& b : boxes) hitsNow += a.shape->collide(*b.shape, a.pose, b.pose).hit;
+    });
+    const double boxesV0 = fastest([&] {
+        hitsV0 = 0;
+        for (const Placed& a : boxes)
+            for (const Placed& b : boxes)
+                hitsV0 += v0::satBoxesEx(a.pose.position, &a.pose.axes[0], static_cast<const OBBShape&>(*a.shape).halfExtents,
+                                         b.pose.position, &b.pose.axes[0], static_cast<const OBBShape&>(*b.shape).halfExtents).hit;
+    });
+    std::cout << "  160000 pairs of turned boxes, " << hitsNow << " touch\n"
+              << "      v0 " << boxesV0 << " ms, Lite " << boxesNow << " ms\n";
+    check("both find the same ones", std::abs(hitsNow - hitsV0) <= 5);   // one that only just touches may round differently
+
+    // ----- 2. finding what 100 objects touch in a level. More colliders = a bigger level, not a fuller one
+    for (int count : { 100, 1000, 5000 }) {
+        const float room = std::sqrt((float)count) * 1.5f;
+        std::vector<Placed> solids, movers;
+        for (int i = 0; i < count; i++) {
+            if (i % 3 == 0)      solids.push_back(place(std::make_unique<BoxShape>(randomSize()), room));
+            else if (i % 3 == 1) solids.push_back(place(std::make_unique<OBBShape>(randomSize()), room));
+            else                 solids.push_back(place(std::make_unique<SphereShape>(random(0.2f, 0.8f)), room));
+        }
+        for (int i = 0; i < 100; i++) movers.push_back(place(std::make_unique<SphereShape>(0.5f), room));
+
+        int hitsAll = 0, hitsBounds = 0, hitsGrid = 0;
+        const double all = fastest([&] {
+            hitsAll = 0;
+            for (const Placed& me : movers)
+                for (const Placed& solid : solids) hitsAll += me.shape->collide(*solid.shape, me.pose, solid.pose).hit;
+        });
+        const double bounds = fastest([&] {
+            hitsBounds = 0;
+            for (const Placed& me : movers)
+                for (const Placed& solid : solids)
+                    if (me.bounds.touches(solid.bounds)) hitsBounds += me.shape->collide(*solid.shape, me.pose, solid.pose).hit;
+        });
+        v0::UniformGrid grid;
+        const double fill = fastest([&] {
+            grid.cells.clear();
+            for (int i = 0; i < count; i++) grid.insert(i, solids[i].bounds.min, solids[i].bounds.max);
+        });
+        std::vector<int> nearby;
+        const double look = fastest([&] {
+            hitsGrid = 0;
+            for (const Placed& me : movers) {
+                nearby.clear();
+                grid.query(me.bounds.min, me.bounds.max, nearby);
+                std::sort(nearby.begin(), nearby.end());   // one that covers two squares is in here twice
+                nearby.erase(std::unique(nearby.begin(), nearby.end()), nearby.end());
+                for (int i : nearby) hitsGrid += me.shape->collide(*solids[i].shape, me.pose, solids[i].pose).hit;
+            }
+        });
+        std::cout << "  " << count << " colliders, 100 objects looking\n"
+                  << "      every collider " << all << " ms, bounds first " << bounds << " ms, v0's grid " << look << " ms + " << fill << " ms to fill it\n";
+        check("all three find the same", hitsAll == hitsBounds && hitsAll == hitsGrid);
+    }
+
+    // ----- 3. the real thing: one move() and one round of hurt boxes, in a level of 1000 objects
+    auto level = std::make_shared<Scene>();
+    for (int i = 0; i < 1000; i++) {
+        auto object = std::make_unique<GameObject>();
+        object->transform.position = glm::vec3(random(-50.0f, 50.0f), 0.0f, random(-50.0f, 50.0f));
+        object->addComponent<ColliderComponent>();
+        object->addComponent<HurtBoxComponent>();
+        level->gameObjects.push_back(std::move(object));
+    }
+    world.root = level;
+    world.play();
+    auto* collider = world.live->gameObjects[0]->getComponent<ColliderComponent>();
+    const double moving   = fastest([&] { collider->move(glm::vec3(0.05f, 0.0f, 0.0f)); });
+    const double hurting  = fastest([&] { updateHurtBoxes(*world.live); });
+    std::cout << "  1000 objects: one move() " << moving << " ms, all hurt boxes " << hurting << " ms\n";
+    world.stop();
+    world.root.reset();
+    std::cout << "----\n";
+}
+
 int main() {
     testFiles();
     testFileChanges();
     //testYaml();
     testInputFiles();
     testEntities();
+    testHurtBoxes();
+    testRaycasts();
 
     // ---------------- window
     if (!glfwInit()) {
@@ -547,6 +1045,8 @@ int main() {
 
     auto shader = std::make_unique<GLShader>(files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
     World& world = engine.world();
+    testCollisions(world);   // needs the engine: colliders look for each other in its world
+    testCollisionSpeed(world);
     InputManager& input = engine.input();
 
     // ---------------- scene test

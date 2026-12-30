@@ -15,9 +15,9 @@ struct FileManager;
 
 /// How the window is presented.
 enum class WindowMode {
-    Windowed,     ///< a normal window with a title bar
-    Fullscreen,   ///< takes over the monitor and can change its resolution
-    Borderless    ///< covers the screen at the desktop's own resolution, so switching to another program is quick
+    Windowed,    
+    Fullscreen, 
+    Borderless    
 };
 
 /**
