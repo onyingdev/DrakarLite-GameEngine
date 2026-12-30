@@ -591,6 +591,8 @@ int main() {
         // the bottom layer follows the game, same as in Engine::frame
         if (world.live) input.open("Gameplay");
         else            input.close("Gameplay");
+        if (world.paused) input.open("Pause");
+        else              input.close("Pause");
 
         input.update(glfwGetTime());
         if (input.pressed("Quit")) glfwSetWindowShouldClose(window, true);
@@ -687,7 +689,7 @@ int main() {
         ImGui::NewFrame();
         editor.draw();
         ImGui::Begin("Entities");
-        for (const auto& object : scene.entityObjects) {
+        for (const auto& object : world.active().entityObjects) {   // not scene: the toolbar can stop the game, and then it is gone
             const Entities& entities = object->entities;
             const int asleep = (int)std::count(entities.asleep.begin(), entities.asleep.end(), 1);
             ImGui::Text("%s: %d, %d asleep, room for %d", object->name.c_str(), (int)entities.count(), asleep, object->reserve);

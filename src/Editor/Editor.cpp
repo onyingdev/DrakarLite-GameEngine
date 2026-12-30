@@ -1,21 +1,25 @@
 #include "Editor/Editor.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>   // BeginViewportSideBar, for the toolbar
 #include "Core/engine.h"
 
 void Editor::draw() {
-    // play and stop swap every object for another one, so the selected one is gone
-    const Scene* now = &Engine::instance().world().active();
-    if (now != shown) selected = nullptr;
-    shown = now;
+    Engine& engine = Engine::instance();
+    World&  world  = engine.world();
 
+    // ----------------- menu bar
     if (ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMenu("File")) {
+            if (ImGui::MenuItem("Quit")) engine.requestQuit();
+            ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu("Panels")) {
             for (const auto& panel : panels) ImGui::MenuItem(panel->name(), nullptr, &panel->open);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {
-            WindowSettings window = Engine::instance().settings().window;
+            WindowSettings window = engine.settings().window;
             bool changed = false;
 
             if (ImGui::MenuItem("Windowed", nullptr, window.mode == WindowMode::Windowed)) {
@@ -33,11 +37,67 @@ void Editor::draw() {
             ImGui::Separator();
             if (ImGui::MenuItem("VSync", nullptr, &window.vsync)) changed = true;
 
-            if (changed) Engine::instance().setWindow(window);
+            if (changed) engine.setWindow(window);
             ImGui::EndMenu();
         }
+
+        // in the far right corner: borderless and fullscreen have no X to close the window
+        const float exitWidth = ImGui::CalcTextSize("X").x + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+        ImGui::SameLine(ImGui::GetWindowWidth() - exitWidth);
+        if (ImGui::MenuItem("X")) engine.requestQuit();
+        ImGui::SetItemTooltip("Exit");
         ImGui::EndMainMenuBar();
     }
+
+    // ----------------- toolbar, a strip under the menu bar. The panels dock below it
+    const float toolbarHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+    const ImGuiWindowFlags toolbarFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
+    if (ImGui::BeginViewportSideBar("Toolbar", ImGui::GetMainViewport(), ImGuiDir_Up, toolbarHeight, toolbarFlags)) {
+        const bool  playing = world.live != nullptr;   // how it was before the buttons change it
+        const bool  paused  = world.paused;
+        const float height  = ImGui::GetFrameHeight();
+        const float half    = ImGui::GetFontSize() * 0.4f;   // of a symbol
+        const ImVec2 buttonSize(height * 1.5f, height);
+
+        // the font has no play, stop and pause symbols, so they are drawn on top of empty buttons
+        ImDrawList* shapes = ImGui::GetWindowDrawList();
+
+        // play: triangle, stop: square
+        if (ImGui::Button("##play", buttonSize)) {
+            if (playing) world.stop();
+            else         world.play();
+        }
+        ImGui::SetItemTooltip(playing ? "Stop" : "Play");
+        float x = ImGui::GetItemRectMin().x + buttonSize.x * 0.5f;   // the middle of the button
+        float y = ImGui::GetItemRectMin().y + buttonSize.y * 0.5f;
+        ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+        if (playing) shapes->AddRectFilled(ImVec2(x - half, y - half), ImVec2(x + half, y + half), color);
+        else         shapes->AddTriangleFilled(ImVec2(x - half, y - half), ImVec2(x + half, y), ImVec2(x - half, y + half), color);
+
+        // pause: two bars, resume: triangle
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!playing);
+        if (ImGui::Button("##pause", buttonSize)) world.paused = !paused;
+        ImGui::SetItemTooltip(paused ? "Resume" : "Pause");
+        x = ImGui::GetItemRectMin().x + buttonSize.x * 0.5f;
+        color = ImGui::GetColorU32(ImGuiCol_Text);   // again: it's greyed out while disabled
+        if (paused) {
+            shapes->AddTriangleFilled(ImVec2(x - half, y - half), ImVec2(x + half, y), ImVec2(x - half, y + half), color);
+        } else {
+            shapes->AddRectFilled(ImVec2(x - half, y - half), ImVec2(x - half * 0.3f, y + half), color);
+            shapes->AddRectFilled(ImVec2(x + half * 0.3f, y - half), ImVec2(x + half, y + half), color);
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::End();   // always, same as the panels
+
+    // play and stop swap every object for another one, so the selected one is gone
+    // after the toolbar and before the panels: its buttons can do that in this same frame
+    const Scene* now = &world.active();
+    if (now != shown) selected = nullptr;
+    shown = now;
+
+    // ----------------- panels
 
     // lets panels stick to the sides. The middle stays empty, so the game shows through
     ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);

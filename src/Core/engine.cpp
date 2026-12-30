@@ -107,6 +107,10 @@ void Engine::frame() {
     if (m_world.live) m_input.open("Gameplay");
     else              m_input.close("Gameplay");
 
+    // on top of Gameplay, so the player stops listening. Here, so it works for the key and the toolbar
+    if (m_world.paused) m_input.open("Pause");
+    else                m_input.close("Pause");
+
     m_input.update(m_window->time());
     if (m_input.pressed("Quit")) requestQuit();
     if (m_input.pressed("ToggleFullscreen")) {
