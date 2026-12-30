@@ -31,6 +31,7 @@
 #include "Components/HealthComponent.h"
 #include "Components/HurtBoxComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/RaycastComponent.h"
 #include "Components/SpinComponent.h"
 #include "Core/engine.h"
 #include "Core/Collision.h"
@@ -692,6 +693,102 @@ void testHurtBoxes() {
     std::cout << "----\n";
 }
 
+// ---------------- raycasts
+
+// counts what it's told
+struct RayCounter : Component {
+    int entered = 0, left = 0;
+    void onRayEnter(RaycastComponent&) override { entered++; }
+    void onRayExit(RaycastComponent&, GameObject&) override { left++; }
+};
+
+void testRaycasts() {
+    std::cout << "---- raycasts\n";
+    const glm::vec3 right(1.0f, 0.0f, 0.0f), up(0.0f, 1.0f, 0.0f), down(0.0f, -1.0f, 0.0f);
+    auto almost = [](float a, float b) { return std::abs(a - b) < 0.001f; };
+    auto same = [](glm::vec3 a, glm::vec3 b) { return glm::length(a - b) < 0.001f; };
+
+    // one shape at 0, 0, 0
+    const ShapePose here;
+    ShapePose turned;   // 45 degrees, so an edge points at the ray
+    turned.axes = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
+    const BoxShape box;
+    const OBBShape obb;
+    const SphereShape ball;
+    RayHit hit = box.raycast(glm::vec3(-5.0f, 0.2f, 0.0f), right, here);
+    check("ray hits a box", hit.hit && almost(hit.distance, 4.5f) && same(hit.normal, -right));
+    check("passes above it", !box.raycast(glm::vec3(-5.0f, 0.6f, 0.0f), right, here).hit);
+    check("nothing behind it", !box.raycast(glm::vec3(-5.0f, 0.0f, 0.0f), -right, here).hit);
+    hit = obb.raycast(glm::vec3(-5.0f, 0.2f, 0.0f), right, turned);
+    check("ray hits a turned box", hit.hit && almost(hit.distance, 5.0f - std::sqrt(0.5f) + 0.2f) && almost(hit.normal.y, std::sqrt(0.5f)));
+    hit = ball.raycast(glm::vec3(-5.0f, 0.3f, 0.0f), right, here);
+    check("ray hits a sphere", hit.hit && almost(hit.distance, 4.6f) && same(hit.normal, glm::vec3(-0.8f, 0.6f, 0.0f)));
+    check("passes above it", !ball.raycast(glm::vec3(-5.0f, 0.6f, 0.0f), right, here).hit);
+    check("starting inside doesn't count", !box.raycast(glm::vec3(0.1f), right, here).hit && !obb.raycast(glm::vec3(0.1f), right, turned).hit
+                                        && !ball.raycast(glm::vec3(0.1f), right, here).hit);
+
+    PlaneShape plane;
+    hit = plane.raycast(glm::vec3(100.0f, 3.0f, 0.0f), down, here);
+    check("ray hits the ground", hit.hit && almost(hit.distance, 3.0f) && same(hit.normal, up));
+    check("not from behind", !plane.raycast(glm::vec3(0.0f, -3.0f, 0.0f), up, here).hit);
+    plane.oneSided = false;
+    hit = plane.raycast(glm::vec3(0.0f, -3.0f, 0.0f), up, here);
+    check("unless it has two sides", hit.hit && same(hit.normal, down));
+    plane.infinite = false;
+    check("a sheet has edges", plane.raycast(glm::vec3(4.0f, 3.0f, 0.0f), down, here).hit && !plane.raycast(glm::vec3(6.0f, 3.0f, 0.0f), down, here).hit);
+
+    // a level: the player at 0 looks right, at a wall at 5 and a coin at 3
+    Scene level;
+    auto add = [&](glm::vec3 position) {
+        level.gameObjects.push_back(std::make_unique<GameObject>());
+        level.gameObjects.back()->transform.position = position;
+        return level.gameObjects.back().get();
+    };
+    GameObject* player = add(glm::vec3(0.0f));
+    player->transform.scale = glm::vec3(1.0f, 0.1f, 1.0f);
+    player->addComponent<ColliderComponent>();
+    auto* told = player->addComponent<RayCounter>();
+    auto* ray  = player->addComponent<RaycastComponent>();
+    ray->direction = glm::vec3(2.0f, 0.0f, 0.0f);   // the length doesn't matter
+    GameObject* wall = add(glm::vec3(5.0f, 0.0f, 0.0f));
+    auto* wallSolid = wall->addComponent<ColliderComponent>();
+    GameObject* coin = add(glm::vec3(3.0f, 0.0f, 0.0f));
+    coin->addComponent<HurtBoxComponent>();
+
+    updateRaycasts(level);
+    check("sees the wall, not the coin or itself", ray->hit.object == wall && almost(ray->hit.distance, 4.5f) && same(ray->hit.point, glm::vec3(4.5f, 0.0f, 0.0f)));
+    updateRaycasts(level);
+    check("told once", told->entered == 1 && told->left == 0);
+    ray->hurtBoxes = true;
+    updateRaycasts(level);
+    check("sees the coin when asked to", ray->hit.object == coin && told->entered == 2 && told->left == 1);
+    coin->transform.position.y = 2.0f;
+    ray->distance = 4.0f;
+    updateRaycasts(level);
+    check("doesn't reach the wall", !ray->hit.object && told->left == 2);
+    ray->distance = 100.0f;
+    wallSolid->layer = 2;
+    ray->mask = 1;
+    updateRaycasts(level);
+    check("the mask leaves it out", !ray->hit.object);
+    ray->mask = 2;
+    updateRaycasts(level);
+    check("the mask lets it in", ray->hit.object == wall);
+
+    const std::unique_ptr<GameObject> copied = player->makeLive();
+    check("a copy keeps the values, but hits nothing yet", copied->getComponent<RaycastComponent>()->mask == 2 && !copied->getComponent<RaycastComponent>()->hit.object);
+    level.gameObjects.erase(level.gameObjects.begin() + 1);   // the wall
+    check("a deleted one is forgotten", !ray->hit.object && !ray->hit.shape);
+    check("no direction = no hit", !raycast(level, glm::vec3(0.0f), glm::vec3(0.0f)).object);
+
+    coin->transform.position.y = 0.0f;
+    ray->mask = -1;
+    updateRaycasts(level);
+    level.gameObjects.erase(level.gameObjects.begin());       // the player, and its ray
+    check("a deleted ray is forgotten too", coin->getComponent<HurtBoxComponent>()->seenBy.empty());
+    std::cout << "----\n";
+}
+
 // ---------------- collision speed
 
 // from the original engine (v0), only to compare with
@@ -908,6 +1005,7 @@ int main() {
     testInputFiles();
     testEntities();
     testHurtBoxes();
+    testRaycasts();
 
     // ---------------- window
     if (!glfwInit()) {

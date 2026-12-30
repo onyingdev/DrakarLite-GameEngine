@@ -4,7 +4,7 @@
 #include <memory>
 #include <glm/glm.hpp>
 
-// only the maths: does one shape touch another, and which way is out. Knows no objects, so it can become its own library later
+// only the maths: does one shape touch another, which way is out, and where does a ray hit. Knows no objects, so it can become its own library later
 // the shapes work like the ones in the original engine: each has its own type, with only the values it needs
 // no weight, friction or pushing. The big version is planned in docs/physics-proposal.md
 
@@ -22,6 +22,13 @@ struct Contact {
     bool      hit = false;
     glm::vec3 normal{0.0f};         // from a towards b, length 1. a gets out by moving the other way
     float     penetration = 0.0f;   // how deep they are inside each other
+};
+
+// what a.raycast() found out
+struct RayHit {
+    bool      hit = false;
+    float     distance = 0.0f;   // from the start of the ray
+    glm::vec3 normal{0.0f};      // of the side that was hit, back towards the start. Length 1
 };
 
 // the box around a shape that never turns. Comparing two of these is very cheap, so it's the first question
@@ -53,6 +60,10 @@ struct ColliderShape {
     virtual float reach(const ShapePose& me) const = 0;
     virtual Bounds worldBounds(const ShapePose& me) const = 0;
 
+    // where a ray enters the shape. direction needs length 1
+    // a shape the ray starts in doesn't count, so nobody hits their own body from the inside
+    virtual RayHit raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const = 0;
+
     // works with any two shapes. It asks the other one, which knows its own type, for the right function below
     virtual Contact collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const = 0;
 
@@ -73,6 +84,7 @@ struct BoxShape : ColliderShape {
     std::unique_ptr<ColliderShape> copy() const override { return std::make_unique<BoxShape>(*this); }
     float reach(const ShapePose& me) const override;
     Bounds worldBounds(const ShapePose& me) const override;
+    RayHit raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const override;
     Contact collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideBox(const BoxShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideOBB(const OBBShape& other, const ShapePose& me, const ShapePose& them) const override;
@@ -90,6 +102,7 @@ struct OBBShape : ColliderShape {
     std::unique_ptr<ColliderShape> copy() const override { return std::make_unique<OBBShape>(*this); }
     float reach(const ShapePose& me) const override;
     Bounds worldBounds(const ShapePose& me) const override;
+    RayHit raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const override;
     Contact collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideBox(const BoxShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideOBB(const OBBShape& other, const ShapePose& me, const ShapePose& them) const override;
@@ -107,6 +120,7 @@ struct SphereShape : ColliderShape {
     std::unique_ptr<ColliderShape> copy() const override { return std::make_unique<SphereShape>(*this); }
     float reach(const ShapePose& me) const override;
     Bounds worldBounds(const ShapePose& me) const override;
+    RayHit raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const override;
     Contact collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideBox(const BoxShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideOBB(const OBBShape& other, const ShapePose& me, const ShapePose& them) const override;
@@ -127,6 +141,7 @@ struct PlaneShape : ColliderShape {
     std::unique_ptr<ColliderShape> copy() const override { return std::make_unique<PlaneShape>(*this); }
     float reach(const ShapePose& me) const override;
     Bounds worldBounds(const ShapePose& me) const override;
+    RayHit raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const override;
     Contact collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideBox(const BoxShape& other, const ShapePose& me, const ShapePose& them) const override;
     Contact collideOBB(const OBBShape& other, const ShapePose& me, const ShapePose& them) const override;

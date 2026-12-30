@@ -81,6 +81,21 @@ static Contact turnedBoxes(glm::vec3 between, const glm::mat3& a, glm::vec3 half
     return { true, placeB[j] < 0.0f ? -b[j] : b[j], depthB[j] };
 }
 
+// between = from the middle of the plane to the point
+static bool pastEdge(glm::vec3 between, const PlaneShape& plane, const ShapePose& at) {
+    if (plane.infinite) return false;
+
+    // the two directions of the sheet. x and z for a floor
+    const glm::vec3 front = plane.front();
+    const glm::vec3 z(0.0f, 0.0f, 1.0f);
+    const glm::vec3 first  = std::abs(front.z) > 0.99f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(front, z));
+    const glm::vec3 second = glm::normalize(glm::cross(first, front));
+
+    const glm::vec3 place = between * at.axes;   // seen from the plane, as if its object wasn't turned
+    return std::abs(glm::dot(place, first))  > plane.halfExtents.x * glm::length(at.scale * first)
+        || std::abs(glm::dot(place, second)) > plane.halfExtents.y * glm::length(at.scale * second);
+}
+
 // half = how far the shape sticks out along the plane's front. The normal goes from the shape to the plane
 static Contact shapeAndPlane(glm::vec3 position, float half, const PlaneShape& plane, const ShapePose& at) {
     const glm::vec3 between = position - at.position;
@@ -96,18 +111,33 @@ static Contact shapeAndPlane(glm::vec3 position, float half, const PlaneShape& p
     }
     if (distance >= half) return {};
 
-    if (!plane.infinite) {   // past the edge? Only looks at the center
-        // the two directions of the sheet. x and z for a floor
-        const glm::vec3 front = plane.front();
-        const glm::vec3 z(0.0f, 0.0f, 1.0f);
-        const glm::vec3 first  = std::abs(front.z) > 0.99f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(glm::cross(front, z));
-        const glm::vec3 second = glm::normalize(glm::cross(first, front));
-
-        const glm::vec3 place = between * at.axes;   // seen from the plane, as if its object wasn't turned
-        if (std::abs(glm::dot(place, first))  > plane.halfExtents.x * glm::length(at.scale * first))  return {};
-        if (std::abs(glm::dot(place, second)) > plane.halfExtents.y * glm::length(at.scale * second)) return {};
-    }
+    if (pastEdge(between, plane, at)) return {};   // only looks at the center
     return { true, -out, half - distance };
+}
+
+// a box is the space between three pairs of walls. The ray is inside once it's between all three at the same time:
+// that starts at the last wall it enters, and ends at the first one it leaves
+static RayHit rayAndBox(glm::vec3 from, glm::vec3 direction, glm::vec3 position, const glm::mat3& axes, glm::vec3 half) {
+    const glm::vec3 place = (from - position) * axes;   // seen from the box, as if it wasn't turned
+    const glm::vec3 way   = direction * axes;
+    float enter = -std::numeric_limits<float>::max();
+    float leave = std::numeric_limits<float>::max();
+    int axis = 0;
+    for (int i = 0; i < 3; i++) {
+        if (std::abs(way[i]) < 0.000001f) {   // runs along this pair, so it never crosses them
+            if (std::abs(place[i]) > half[i]) return {};
+            continue;
+        }
+        const float farWall   = way[i] > 0.0f ? half[i] : -half[i];
+        const float nearEnter = (-farWall - place[i]) / way[i];
+        if (nearEnter > enter) {
+            enter = nearEnter;
+            axis  = i;
+        }
+        leave = std::min(leave, (farWall - place[i]) / way[i]);
+    }
+    if (enter > leave || enter < 0.0f) return {};   // misses, or starts inside or behind it
+    return { true, enter, way[axis] > 0.0f ? -axes[axis] : axes[axis] };
 }
 
 static const glm::mat3 notTurned(1.0f);
@@ -122,6 +152,10 @@ float BoxShape::reach(const ShapePose& me) const {
 Bounds BoxShape::worldBounds(const ShapePose& me) const {
     const glm::vec3 half = glm::abs(halfExtents * me.scale);
     return { me.position - half, me.position + half };
+}
+
+RayHit BoxShape::raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const {
+    return rayAndBox(from, direction, me.position, notTurned, glm::abs(halfExtents * me.scale));
 }
 
 Contact BoxShape::collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const {
@@ -165,6 +199,10 @@ Bounds OBBShape::worldBounds(const ShapePose& me) const {
     return { me.position - half, me.position + half };
 }
 
+RayHit OBBShape::raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const {
+    return rayAndBox(from, direction, me.position, me.axes, glm::abs(halfExtents * me.scale));
+}
+
 Contact OBBShape::collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const {
     return flip(other.collideOBB(*this, them, me));
 }
@@ -193,6 +231,21 @@ float SphereShape::reach(const ShapePose& me) const { return radius * me.scale.x
 Bounds SphereShape::worldBounds(const ShapePose& me) const {
     const glm::vec3 half(std::abs(reach(me)));
     return { me.position - half, me.position + half };
+}
+
+RayHit SphereShape::raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const {
+    const glm::vec3 between = me.position - from;
+    const float     size    = std::abs(reach(me));
+    if (glm::length(between) < size) return {};   // starts inside
+
+    const float ahead = glm::dot(between, direction);   // until the ray is closest to the center
+    if (ahead <= 0.0f) return {};                       // it's behind
+    const glm::vec3 miss = between - direction * ahead;   // from there to the center
+    const float room = size * size - glm::dot(miss, miss);
+    if (room <= 0.0f) return {};
+
+    const float distance = std::max(ahead - std::sqrt(room), 0.0f);
+    return { true, distance, glm::normalize(direction * distance - between) };
 }
 
 Contact SphereShape::collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const {
@@ -225,6 +278,17 @@ Contact SphereShape::collidePlane(const PlaneShape& other, const ShapePose& me, 
 float PlaneShape::reach(const ShapePose&) const { return 0.0f; }
 
 Bounds PlaneShape::worldBounds(const ShapePose&) const { return {}; }   // also without infinite: a scene has few planes, and they are cheap to check
+
+RayHit PlaneShape::raycast(glm::vec3 from, glm::vec3 direction, const ShapePose& me) const {
+    const glm::vec3 out   = me.axes * front();
+    const float     speed = glm::dot(direction, out);   // below 0 = it flies towards the front
+    if (std::abs(speed) < 0.000001f) return {};         // runs along the plane
+    if (oneSided && speed > 0.0f) return {};            // comes from behind
+
+    const float distance = glm::dot(me.position - from, out) / speed;
+    if (distance < 0.0f || pastEdge(from + direction * distance - me.position, *this, me)) return {};
+    return { true, distance, speed < 0.0f ? out : -out };
+}
 
 Contact PlaneShape::collide(const ColliderShape& other, const ShapePose& me, const ShapePose& them) const {
     return flip(other.collidePlane(*this, them, me));

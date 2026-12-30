@@ -15,7 +15,7 @@ void ColliderComponent::move(glm::vec3 way) {
 
     // everything it could run into. Canvas objects aren't in here: what they show has its own place, not in the level
     std::vector<ColliderComponent*> others;
-    findShapes(game.live->gameObjects, others, object);
+    findComponents(game.live->gameObjects, others, object);
 
     struct Solid {
         const ColliderShape* shape;

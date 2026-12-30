@@ -10,7 +10,6 @@ HurtBoxComponent::~HurtBoxComponent() {
 
 void HurtBoxComponent::fields(Fields& f) {
     ShapeComponent::fields(f);
-    f.add("layer", layer);
     f.add("mask", mask);
 }
 
@@ -29,7 +28,7 @@ static void tell(const HurtBoxComponent& box, HurtBoxComponent& other, void (Com
 
 void updateHurtBoxes(const Scene& live) {
     std::vector<HurtBoxComponent*> found;
-    findShapes(live.gameObjects, found);
+    findComponents(live.gameObjects, found);
 
     struct Placed {
         HurtBoxComponent* box;

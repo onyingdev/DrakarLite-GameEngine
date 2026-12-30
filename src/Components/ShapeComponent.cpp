@@ -1,9 +1,14 @@
 #include "Components/ShapeComponent.h"
 
 #include <iostream>
+#include "Components/RaycastComponent.h"
 
 // the names files and the inspector use, in the same order as ShapeKind
 static const char* shapeNames[] = { "box", "obb", "sphere", "plane" };
+
+ShapeComponent::~ShapeComponent() {
+    for (RaycastComponent* ray : seenBy) ray->hit = {};   // nobody keeps a pointer to something that's gone
+}
 
 void ShapeComponent::fields(Fields& f) {
     const std::string current = shapeNames[(int)shape->kind()];
@@ -33,6 +38,7 @@ void ShapeComponent::fields(Fields& f) {
         f.add("halfExtents", plane->halfExtents);
         f.add("oneSided", plane->oneSided);
     }
+    f.add("layer", layer);
 }
 
 void ShapeComponent::start() {

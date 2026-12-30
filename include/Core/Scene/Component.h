@@ -7,7 +7,9 @@
 #include "Render/API/IShader.h"
 
 struct Object;
+struct GameObject;
 struct HurtBoxComponent;
+struct RaycastComponent;
 
 // base of every component. The functions do nothing here, each type overrides the ones it needs
 struct Component {
@@ -33,6 +35,10 @@ struct Component {
     virtual void onTriggerEnter(HurtBoxComponent& /*other*/) {}   // the first frame
     virtual void onTriggerStay(HurtBoxComponent& /*other*/) {}    // every frame after that
     virtual void onTriggerExit(HurtBoxComponent& /*other*/) {}    // not anymore
+
+    // the object's Raycast hits another object than before, see RaycastComponent.h. Don't delete objects in here either
+    virtual void onRayEnter(RaycastComponent& /*ray*/) {}                          // ray.hit is the new one
+    virtual void onRayExit(RaycastComponent& /*ray*/, GameObject& /*before*/) {}   // not on this one anymore
 
     // world = where to draw. The object passes it in, so the same component works on a GameObject and a CanvasObject
     virtual void draw(const glm::mat4& /*world*/, IShader& /*shader*/) const {}
