@@ -39,11 +39,12 @@ void Engine::init() {
 
     // before anything loads a file. Later mods are added after it, so theirs win
     m_files.addSource("assets", "assets", true);
-    m_files.addSource("config", "app/Config");
+    m_files.addSource("config", "app/Config", true);
     m_files.scan();
 
-    //load config core
-    //read engine settings and other debug settings
+    // the first start has no settings file yet, so it makes one with the defaults
+    if (m_files.exists("config/settings.yaml")) m_settings.load(m_files, "config/settings.yaml");
+    else                                        m_settings.save(m_files, "config/settings.yaml");
 
     //build window
     
@@ -108,6 +109,11 @@ void Engine::frame() {
 
     m_input.update(m_window->time());
     if (m_input.pressed("Quit")) requestQuit();
+    if (m_input.pressed("ToggleFullscreen")) {
+        WindowSettings window = m_settings.window;
+        window.mode = window.mode == WindowMode::Windowed ? WindowMode::Borderless : WindowMode::Windowed;
+        setWindow(window);
+    }
 
     m_world.update(m_deltaTime);
 
@@ -178,6 +184,13 @@ void Engine::frame() {
     m_window->pollEvents();      // answer the OS, handle X and resize
 }
 
+void Engine::setWindow(const WindowSettings& window) {
+    if (!m_window) return;   // Testing uses the editor without init, so there is no window here
+    m_settings.window = window;
+    m_window->apply(window);
+    m_settings.save(m_files, "config/settings.yaml");
+}
+
 void Engine::shutdown() {
     //clears and resets everthing, shaders, scenes, objects, camera and shutsdown jobs
     //unload scenes from memory, for now simply turn it off
@@ -210,5 +223,5 @@ std::unique_ptr<IRenderer> Engine::createRenderer(const RendererCreateInfo& info
 
 std::unique_ptr<IWindow> Engine::createWindow(const WindowSettings& settings) {
     // only GLFW for now; another platform becomes another case here
-    return std::make_unique<GLFWWindow>(settings.width, settings.height, settings.title.c_str());
+    return std::make_unique<GLFWWindow>(settings);
 }

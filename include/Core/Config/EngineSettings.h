@@ -7,15 +7,17 @@
 #include "Render/API/RendererCreateInfo.h"   // RenderBackend
 #include "Render/API/RenderSettings.h"
 
+struct FileManager;
+
 /// Graphics backend. Drives both the renderer factory and the window creation pat
 //already defined n RendererCreateInfo
 //enum class RenderBackend { OpenGL, Vulkan };
 
 /// How the window is presented.
 enum class WindowMode {
-    Windowed,   
-    Fullscreen,  
-    Borderless   //borderless should use exclusive fullscreen. Not sure how linux manages that
+    Windowed,     ///< a normal window with a title bar
+    Fullscreen,   ///< takes over the monitor and can change its resolution
+    Borderless    ///< covers the screen at the desktop's own resolution, so switching to another program is quick
 };
 
 /**
@@ -56,7 +58,7 @@ struct ProfilerSettings {
 
 /// Platform/window configuration
 struct WindowSettings {
-    int         width  = 1920;
+    int         width  = 1920;   // of the normal window, and the resolution in Fullscreen. Borderless doesn't use it
     int         height = 1080;
     std::string title  = "DrakarEngine OpenGL";
     WindowMode  mode   = WindowMode::Windowed;
@@ -84,6 +86,9 @@ struct EngineSettings {
     WindowSettings   window;
     RenderSettings   render;    ///< internal resolution + AA, consumed by IRenderer
 
-private:
-
+    // for now only the window's mode, size and vsync are in the file
+    // load: false when it can't be read. Mistakes in it are printed, and that value keeps its default
+    //   settings.load(files, "config/settings.yaml");
+    bool load(FileManager& files, const std::string& path);
+    bool save(FileManager& files, const std::string& path) const;
 };

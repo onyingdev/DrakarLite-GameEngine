@@ -14,6 +14,28 @@ void Editor::draw() {
             for (const auto& panel : panels) ImGui::MenuItem(panel->name(), nullptr, &panel->open);
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Window")) {
+            WindowSettings window = Engine::instance().settings().window;
+            bool changed = false;
+
+            if (ImGui::MenuItem("Windowed", nullptr, window.mode == WindowMode::Windowed)) {
+                window.mode = WindowMode::Windowed;
+                changed = true;
+            }
+            if (ImGui::MenuItem("Borderless", nullptr, window.mode == WindowMode::Borderless)) {
+                window.mode = WindowMode::Borderless;
+                changed = true;
+            }
+            if (ImGui::MenuItem("Fullscreen", nullptr, window.mode == WindowMode::Fullscreen)) {
+                window.mode = WindowMode::Fullscreen;
+                changed = true;
+            }
+            ImGui::Separator();
+            if (ImGui::MenuItem("VSync", nullptr, &window.vsync)) changed = true;
+
+            if (changed) Engine::instance().setWindow(window);
+            ImGui::EndMenu();
+        }
         ImGui::EndMainMenuBar();
     }
 

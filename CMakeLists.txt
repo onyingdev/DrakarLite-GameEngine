@@ -26,6 +26,7 @@ file(GLOB GAME_SCRIPTS      CONFIGURE_DEPENDS assets/scripts/*.cpp)
 # shared (.dll / .so), so the programs and later the compiled scripts all use the same engine
 add_library(DrakarEngine SHARED
     ${ENGINE_COMPONENTS}
+    src/Core/Config/EngineSettings.cpp
     src/Core/FileManager.cpp
     src/Core/InputManager.cpp
     src/Core/Yaml.cpp

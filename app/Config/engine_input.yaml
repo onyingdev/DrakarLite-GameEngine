@@ -7,6 +7,7 @@ actions:
     Quit: Escape
     Play: P
     Pause: O
+    ToggleFullscreen: F11   # windowed <-> borderless
 
   # same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
   Viewport:

@@ -47,6 +47,14 @@ public:
     IWindow&      window()   { return *m_window; }
     IRenderer&    renderer() { return *m_renderer; }
 
+    const EngineSettings& settings() const { return m_settings; }
+
+    // changes the window mode or vsync right away, and saves it for the next start
+    //   WindowSettings window = engine.settings().window;
+    //   window.mode = WindowMode::Borderless;
+    //   engine.setWindow(window);
+    void setWindow(const WindowSettings& window);
+
 // ----------------- functions
 
     //PlayState playState() const { return m_playState; }

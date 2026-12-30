@@ -2,3 +2,6 @@ build/
 build-release/
 imgui.ini
 /notes
+
+# each computer has its own, the engine makes it
+settings.yaml
