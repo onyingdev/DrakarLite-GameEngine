@@ -1,0 +1,13 @@
+# the engine's own scripts. They always run, also when the game is stopped
+name: tools
+objects:
+  - name: playControls
+    components:
+      - PlayControls
+
+  - name: viewport               # the editor's camera, used while stopped
+    position: [0, 1, 10]
+    rotation: [-5.7, 0, 0]
+    components:
+      - Camera
+      - ViewportCamera: { speed: 5, fastSpeed: 15 }

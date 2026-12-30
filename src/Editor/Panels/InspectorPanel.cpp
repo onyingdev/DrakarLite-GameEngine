@@ -2,32 +2,39 @@
 
 #include <cstdio>
 #include <imgui.h>
-#include "Core/Scene/Item.h"
+#include "Core/Scene/EntityObjects.h"
+#include "Core/Scene/Object.h"
 #include "Editor/Editor.h"
 
 void InspectorPanel::draw() {
-    Item* item = editor->selected;
-    if (!item) {
+    Object* object = editor->selected;
+    if (!object) {
         ImGui::TextUnformatted("Nothing selected");
         return;
     }
 
-    ImGui::PushID(item);   // so text being typed for one item never ends up in the next one
+    ImGui::PushID(object);   // so text being typed for one object never ends up in the next one
 
     char text[128];
-    std::snprintf(text, sizeof(text), "%s", item->name.c_str());
-    if (ImGui::InputText("Name", text, sizeof(text))) item->name = text;
+    std::snprintf(text, sizeof(text), "%s", object->name.c_str());
+    if (ImGui::InputText("Name", text, sizeof(text))) object->name = text;
 
-    if (auto* game = dynamic_cast<GameItem*>(item)) {
-        ImGui::DragFloat3("Position", &game->transform.position.x, 0.05f);
-        ImGui::DragFloat3("Rotation", &game->transform.rotation.x, 0.5f);
-        ImGui::DragFloat3("Scale",    &game->transform.scale.x,    0.01f);
+    Transform3D* place = nullptr;
+    if (auto* game = dynamic_cast<GameObject*>(object)) place = &game->transform;
+    if (auto* pool = dynamic_cast<EntityObjects*>(object)) {
+        place = &pool->transform;
+        ImGui::Text("Entities: %d, room for %d", (int)pool->entities.count(), pool->reserve);
     }
-    if (auto* canvas = dynamic_cast<CanvasItem*>(item)) {
+    if (place) {
+        ImGui::DragFloat3("Position", &place->position.x, 0.05f);
+        ImGui::DragFloat3("Rotation", &place->rotation.x, 0.5f);
+        ImGui::DragFloat3("Scale",    &place->scale.x,    0.01f);
+    }
+    if (auto* canvas = dynamic_cast<CanvasObject*>(object)) {
         ImGui::DragFloat2("Position", &canvas->transform.position.x, 0.005f);
         ImGui::DragFloat2("Size",     &canvas->transform.size.x, 1.0f, 1.0f, 4000.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp);
     }
 
-    ImGui::Text("Components: %d", (int)item->components.size());
+    ImGui::Text("Components: %d", (int)object->components.size());
     ImGui::PopID();
 }

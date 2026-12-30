@@ -1,0 +1,4 @@
+name: garage
+objects:
+  - name: shownCar
+    object: assets/objects/car.gobj

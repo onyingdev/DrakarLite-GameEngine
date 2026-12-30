@@ -5,7 +5,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-//transform is not a component anymore. Its built in for each type of Item (canvas or GameItem)
+//transform is not a component anymore. Its built in for each type of Object (canvas or GameObject)
 
 struct Transform3D {
     glm::vec3 position{0.0f};   // relative to the parent
@@ -45,7 +45,7 @@ struct Transform3D {
         rotation = glm::degrees(angles);
     }
 
-    // where the item's own axes point, relative to the parent. No rotation looks towards -Z, like the camera
+    // where the object's own axes point, relative to the parent. No rotation looks towards -Z, like the camera
     glm::vec3 forward() const { return orientation() * glm::vec3(0.0f, 0.0f, -1.0f); }
     glm::vec3 right()   const { return orientation() * glm::vec3(1.0f, 0.0f, 0.0f); }
     glm::vec3 up()      const { return orientation() * glm::vec3(0.0f, 1.0f, 0.0f); }

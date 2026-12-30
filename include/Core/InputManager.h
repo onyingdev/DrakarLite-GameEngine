@@ -5,9 +5,10 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <glm/glm.hpp>
 #include "Core/Services/IInputDevice.h"
 #include "Core/Services/InputBindings.h"
+
+struct FileManager;
 
 // devices (what is touched) -> InputManager (what it means) -> the game asks by action name
 struct InputManager {
@@ -20,6 +21,12 @@ struct InputManager {
     double now = 0.0;
     double bufferTime = 0.15;                 // seconds a press waits for consume
 
+    // binds every action written in a file, once per file and after adding the devices. False when it can't be read
+    // mistakes in it are printed and skipped. How to write one is explained in app/Config/input.yaml
+    //   input.load(files, "config/input.yaml");
+    bool load(FileManager& files, const std::string& path);
+
+    // the same for one action, by hand
     // add the devices first, so a control name nobody knows can be reported
     // an action has one group: give the same thing in another group its own name
     void bind(const std::string& group, const std::string& name, const InputBinding& binding);
@@ -38,7 +45,9 @@ struct InputManager {
     bool pressed(const std::string& name);
     bool released(const std::string& name);
 
-    glm::vec2 direction(const std::string& name);
+    // how much: keys 0 or 1, sticks -1..1, mouse movement in pixels. What it moves is up to the script
+    //   input().value("MoveRight") - input().value("MoveLeft")   // -1 left, 1 right, 0 none or both
+    float value(const std::string& name);
 
     // true once per press, also a moment after it. So a jump pressed just before landing still counts
     bool consume(const std::string& name);

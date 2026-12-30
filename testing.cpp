@@ -1,58 +1,45 @@
-// testing draft file. Following learnopenGL tutorial and Main Engine to test features and then decoupled slowly
+// where new features are tried out before they move into the engine
 
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <iostream>
-#include <fstream>   // std::ifstream
-#include <sstream>   // std::stringstream
-#include <string>    // std::string
+#include <map>
+#include <memory>
+#include <string>
 #include <vector>
-#include <stdexcept>
-#include <cmath>     // std::sin
+#include <omp.h>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
-//using namespace std;
-
-//model testing
-#include <memory>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
-#include "Render/Assets/GLTFLoader.h"
-#include "Render/GL/GLmodel.h"
-#include "Render/GL/GLShader.h"
-
-//gameobject testing
-#include "Core/Scene/World.h"
-#include "Components/CameraComponent.h"
-#include "Components/MeshComponent.h"
-#include "Components/SpinComponent.h"
-#include "Components/HealthComponent.h"
-
-//input testing
-#include "Core/Services/GLFWKeyboard.h"
-#include "Core/Services/GLFWMouse.h"
-
-//script testing
-#include "Core/engine.h"
-#include "Core/Assets/Scripts/PlayControls.h"
-#include "Core/Assets/Scripts/ViewportCamera.h"
-#include "scripts/FollowScript.h"
-#include "scripts/PlayerScript.h"
-
-//editor testing
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <ryml.hpp>
+#include <ryml_std.hpp>   // std::string for ryml
+
+#include "Components/CameraComponent.h"
+#include "Components/HealthComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SpinComponent.h"
+#include "Core/engine.h"
+#include "Core/FileManager.h"
+#include "Core/Scene/ComponentTypes.h"
+#include "Core/Scene/EntityObjects.h"
+#include "Core/Scene/SceneFiles.h"
+#include "Core/Scene/World.h"
+#include "Core/Services/GLFWKeyboard.h"
+#include "Core/Services/GLFWMouse.h"
+#include "Core/Yaml.h"
 #include "Editor/Editor.h"
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
-
-void framebuffer_size_callback(GLFWwindow* window, int width, int height)
-{
-    glViewport(0, 0, width, height);
-}
-
+#include "Render/Assets/GLTFLoader.h"
+#include "Render/GL/GLShader.h"
+#include "scripts/CubeSpawner.h"
 
 // a pretend gamepad with no GLFW in it, to test that any device fits. Turns its stick in a circle while plugged in
 struct FakePad : IInputDevice {
@@ -72,89 +59,439 @@ struct FakePad : IInputDevice {
     }
 };
 
+void check(const std::string& what, bool ok) {
+    std::cout << (ok ? "  ok      " : "  FAILED  ") << what << "\n";
+}
 
-float vertices[] = {
-        0.5f,  0.5f, 0.0f,  // top right
-        0.5f, -0.5f, 0.0f,  // bottom right
-    -0.5f, -0.5f, 0.0f,  // bottom left
-    -0.5f,  0.5f, 0.0f   // top left 
-};
-unsigned int indices[] = {  // note that we start from 0!
-    0, 1, 3,  // first Triangle
-    1, 2, 3   // second Triangle
-};
+// ---------------- file manager tests
 
-//pass path, kinds (in order) and shaders holder as parameters
-unsigned int buildProgram(const std::vector<std::string>& paths,
-                          const std::vector<GLenum>& kinds)
-{
-    std::vector<unsigned int> shaders;   // local now, the caller never needs the parts
+void testFiles() {
+    std::cout << "---- file manager\n";
+    const std::string cube   = "assets/models/Cube/Cube.gltf";
+    const std::string shader = "assets/shaders/basic.fs";
+    std::string bytes;
 
-    // compile each shader
-    for (size_t i = 0; i < paths.size(); i++) {
-        std::ifstream file(paths[i]);
-        if (!file.is_open()) {
-            std::cout << "Cannot open " << paths[i] << "\n";
-            exit(1); // for now
+    FileManager files;
+    files.addSource("assets", "assets");
+    files.scan();
+    std::cout << files.records.size() << " files found. In the Cube folder:\n";
+    for (const std::string& path : files.list("assets/models/Cube"))
+        std::cout << "  " << path << " (" << files.records[path].size << " bytes)\n";
+
+    check("knows files nobody read yet", files.exists(cube) && files.records[cube].reads == 0);
+    check("list shows folders", !files.list("assets").empty() && files.list("assets").front() == "assets/models/");
+
+    // the loader asks for the .bin and the textures by itself
+    check("loads the Cube", gltf::Load(files, cube).valid);
+    std::cout << "Cube.gltf uses:\n";
+    for (const std::string& path : files.records[cube].uses) std::cout << "  " << path << "\n";
+
+    check("the .gltf uses 3 files", files.records[cube].uses.size() == 3);
+    check("Cube.bin is complete", files.read("assets/models/Cube/Cube.bin", bytes) && bytes.size() == 1800);
+    const std::vector<std::string> users = files.usedBy("assets/models/Cube/Cube.bin");
+    check("Cube.bin is used by the .gltf", users.size() == 1 && users[0] == cube);
+
+    check("Windows style path finds the same file", files.exists("assets\\models\\911\\..\\Cube\\Cube.gltf"));
+    check("list accepts it too", files.list("assets\\models\\Cube\\") == files.list("assets/models/Cube"));
+    check("a source folder accepts it too", [] {
+        FileManager other;
+        other.addSource("models", ".\\assets\\models\\");
+        other.scan();
+        return other.exists("models/Cube/Cube.gltf");
+    }());
+    bool onlyForward = true;
+    for (const auto& [path, record] : files.records)
+        if (path.find('\\') != std::string::npos) onlyForward = false;
+    check("no \\ in any record", onlyForward);
+    check("wrong capitals are refused, on Windows too", !files.read("assets/models/cube/cube.gltf", bytes));
+    check("a missing file stays in the records", files.records["assets/models/cube/cube.gltf"].missing);
+
+    // a second folder with the same name replaces files, like a mod
+    const std::filesystem::path mod = std::filesystem::temp_directory_path() / "drakar_test_mod";
+    FileManager modFiles;   // the mod's maker, who may write in it
+    modFiles.addSource("mod", mod.string(), true);
+    modFiles.write("mod/shaders/basic.fs", "from the mod");
+
+    files.addSource("assets", mod.string());
+    files.scan();
+    check("the mod's file wins", files.read(shader, bytes) && bytes == "from the mod");
+    check("the other files stay", files.exists(cube));
+
+    files.sources.pop_back();
+    files.scan();
+    check("without the mod, ours is back", files.read(shader, bytes) && bytes != "from the mod");
+
+    std::filesystem::remove_all(mod);
+    std::cout << "----\n";
+}
+
+// only touches its own folder in the system's temporary folder
+void testFileChanges() {
+    std::cout << "---- file manager: write, move, remove\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_files";
+    std::filesystem::remove_all(folder);   // left over from a test that stopped halfway
+    std::filesystem::create_directories(folder / "project");
+    std::filesystem::create_directories(folder / "mod");
+    std::string bytes;
+
+    FileManager files;
+    files.addSource("test", (folder / "project").string(), true);
+    files.addSource("locked", (folder / "mod").string());
+    files.scan();
+
+    const std::string binary("a\r\nb\0c", 6);   // line ends and a zero must come back untouched
+    check("write makes the folders too", files.write("test\\notes\\deep\\a.txt", binary));
+    check("reads back the same bytes", files.read("test/notes/deep/a.txt", bytes) && bytes == binary);
+    check("write replaces", files.write("test/notes/deep/a.txt", "new") && files.read("test/notes/deep/a.txt", bytes) && bytes == "new");
+    check("no .tmp left behind", files.list("test/notes/deep").size() == 1);
+    check("a read-only source refuses", !files.write("locked/a.txt", "x"));
+    check("../ can't leave the folder", !files.write("test/../../outside.txt", "x"));
+
+    // user.txt needs a.txt, then a.txt moves away
+    files.write("test/user.txt", "needs a.txt");
+    files.read("test/notes/deep/a.txt", bytes, "test/user.txt");
+    check("move", files.move("test/notes/deep/a.txt", "test/moved/b.txt"));
+    check("the new path works", files.read("test/moved/b.txt", bytes) && bytes == "new");
+    check("the old path is gone", !files.exists("test/notes/deep/a.txt"));
+    check("still knows who needs the old path", files.usedBy("test/notes/deep/a.txt").size() == 1);
+    check("changing only capitals works", files.move("test/moved/b.txt", "test/moved/B.txt")
+                                          && files.exists("test/moved/B.txt") && !files.exists("test/moved/b.txt"));
+    check("move never replaces a file", !files.move("test/moved/B.txt", "test/user.txt")
+                                        && files.read("test/user.txt", bytes) && bytes == "needs a.txt");
+
+    // a mod replaces user.txt: we may look at the mod's file, not change it
+    FileManager modFiles;   // the mod's maker, who may write in it
+    modFiles.addSource("mod", (folder / "mod").string(), true);
+    modFiles.write("mod/user.txt", "from the mod");
+    files.addSource("test", (folder / "mod").string());
+    files.scan();
+    check("the mod's file can't be moved", !files.move("test/user.txt", "test/other.txt"));
+    check("the mod's file can't be removed", !files.remove("test/user.txt") && files.read("test/user.txt", bytes) && bytes == "from the mod");
+    files.sources.pop_back();
+    files.scan();
+
+    check("remove", files.remove("test/user.txt") && !files.exists("test/user.txt"));
+    check("removing it twice is refused", !files.remove("test/user.txt"));
+
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
+}
+
+// ---------------- YAML files
+
+void testYaml() {
+    std::cout << "---- yaml\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_yaml";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    FileManager files;
+    files.addSource("test", folder.string(), true);
+    files.write("test/good.yaml", "Gameplay:\n  Jump: Space\n");
+    files.write("test/broken.yaml", "Gameplay: [ Jump");
+
+    ryml::Tree tree;
+    check("a good file loads", loadYaml(files, "test/good.yaml", tree)
+                               && tree.crootref().has_child("Gameplay")
+                               && tree.crootref()["Gameplay"].has_child("Jump")
+                               && tree.crootref()["Gameplay"]["Jump"].val() == "Space");
+    check("reading it is recorded", files.records["test/good.yaml"].reads == 1);
+
+    std::cout << "the next two messages are meant to be there:\n";
+    check("a broken file is refused, no crash", !loadYaml(files, "test/broken.yaml", tree));
+    check("a missing file too", !loadYaml(files, "test/nothing.yaml", tree));
+
+    std::cout << "folder: " << folder.string() << "\n";
+    //std::cin.ignore();
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
+}
+
+// ---------------- input files
+
+void testInputFiles() {
+    std::cout << "---- input files\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_input";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    FileManager files;
+    files.addSource("test", folder.string(), true);
+    files.write("test/input.yaml", R"(
+alwaysOn: [System]
+actions:
+  System:
+    Jump: [PadSouth, PadLeftX]
+    Both: PadLeftX+PadLeftY
+    Empty:
+)");
+
+    InputManager input;
+    input.devices.push_back(std::make_unique<FakePad>());
+
+    std::cout << "the next two messages are meant to be there:\n";
+    check("the file loads", input.load(files, "test/input.yaml"));
+    check("a missing file is refused", !input.load(files, "test/nothing.yaml"));
+
+    check("alwaysOn is read", input.alwaysOn.contains("System"));
+    check("[a, b] = any of them", input.actions["Jump"].bindings.size() == 2);
+    check("a+b = both together", input.actions["Both"].bindings.size() == 1
+                                 && input.actions["Both"].bindings[0].controls.size() == 2);
+    check("an action without a key is skipped", !input.actions.contains("Empty"));
+
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
+}
+
+// ---------------- objects and scenes from files
+
+// needs the window, because models go to the graphics card. Its files go in the system's temporary folder
+void testSceneFiles() {
+    std::cout << "---- objects and scenes\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_scenes";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    FileManager files;
+    files.addSource("assets", "assets");
+    files.addSource("test", folder.string(), true);
+    files.scan();
+    SceneFiles scenes(files);
+
+    std::cout << "components that registered themselves:";
+    for (const auto& [name, make] : allComponents().makers) std::cout << " " << name;
+    std::cout << "\n";
+    check("the engine's components are in the list", allComponents().makers.contains("Spin") && allComponents().makers.contains("PlayControls"));
+    check("the game's scripts too", allComponents().makers.contains("Player") && allComponents().makers.contains("Follow"));
+
+    files.write("test/car.gobj", R"(
+components:
+  - Mesh: { model: assets/models/Cube/Cube.gltf }
+  - Spin
+  - Health: { health: 80 }
+children:
+  - name: lamp
+    position: [0, 1, 2]
+)");
+    files.write("test/level.scn", R"(
+objects:
+  - name: carA
+    object: test/car.gobj
+    position: [-2, 0, 0]
+    components:
+      - Camera: { fov: 60, main: true }
+  - name: carB
+    object: test\car.gobj
+canvas:
+  - name: box
+    size: [200, 100]
+)");
+
+    auto level = scenes.loadScene("test/level.scn");
+    check("the scene loads", level && level->gameObjects.size() == 2 && level->canvasObjects.size() == 1);
+    if (!level || level->gameObjects.size() != 2 || level->canvasObjects.size() != 1) return;   // nothing left to look at
+
+    GameObject& carA = *level->gameObjects[0];
+    GameObject& carB = *level->gameObjects[1];
+    check("name and position", carA.name == "carA" && carA.transform.position == glm::vec3(-2.0f, 0.0f, 0.0f));
+    check("not written = the default", carB.transform.scale == glm::vec3(1.0f) && level->name == "level");
+    check("canvas size", level->canvasObjects[0]->transform.size == glm::vec2(200.0f, 100.0f));
+    check("both cars share one car.gobj", carA.source && carA.source == carB.source);
+    check("loading it again gives the same one", scenes.loadObject("test/car.gobj") == carA.source);
+    check("the scene is known to use car.gobj", files.usedBy("test/car.gobj") == std::vector<std::string>{ "test/level.scn" });
+
+    if (carA.source) {
+        auto* health = carA.source->getComponent<HealthComponent>();
+        auto* mesh   = carA.source->getComponent<MeshComponent>();
+        check("the car has its components", health && health->health == 80.0f && mesh && mesh->model);
+
+        // what play does
+        auto live = level->makeLive();
+        GameObject* liveA = live->find("carA");
+        GameObject* liveB = live->find("carB");
+        auto* healthA = liveA->getComponent<HealthComponent>();
+        auto* healthB = liveB->getComponent<HealthComponent>();
+        check("playing: file parts and extras on one object", healthA && liveA->getComponent<CameraComponent>());
+        check("the extra is only on carA", !liveB->getComponent<CameraComponent>());
+        check("the lamp belongs to carA", liveA->children.size() == 1 && liveA->children[0]->parent == liveA);
+        if (healthA && healthB && health) {
+            healthA->health = 5.0f;
+            check("damage to carA stays on carA", healthB->health == 80.0f && health->health == 80.0f);
         }
-        std::stringstream text;
-        text << file.rdbuf();
-        std::string code = text.str();
-        const char* src = code.c_str();
-
-        unsigned int shader = glCreateShader(kinds[i]);
-        glShaderSource(shader, 1, &src, nullptr);
-        glCompileShader(shader);
-
-        int ok; char log[512];
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (!ok) {
-            glGetShaderInfoLog(shader, 512, nullptr, log);
-            std::cout << paths[i] << ":\n" << log;
-            exit(1);
-        }
-        shaders.push_back(shader);
     }
 
-    // link them into one program
-    unsigned int program = glCreateProgram();
-    for (unsigned int s : shaders) glAttachShader(program, s);
-    glLinkProgram(program);
-
-    int ok; char log[512];
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        glGetProgramInfoLog(program, 512, nullptr, log);
-        std::cout << "Link failed:\n" << log;
-        exit(1);
+    files.write("test/cubes.scn", R"(
+entities:
+  - name: cubes
+    position: [0, 0, -5]
+    reserve: 20
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }
+      - CubeSpawner: { count: 10 }
+)");
+    auto cubes = scenes.loadScene("test/cubes.scn");
+    check("entities load from a scene", cubes && cubes->entityObjects.size() == 1
+                                        && cubes->entityObjects[0]->reserve == 20
+                                        && cubes->entityObjects[0]->transform.position.z == -5.0f
+                                        && cubes->entityObjects[0]->components.size() == 2);
+    if (cubes) {
+        auto liveCubes = cubes->makeLive();
+        liveCubes->start();
+        check("playing fills them", liveCubes->entityObjects.size() == 1 && liveCubes->entityObjects[0]->entities.count() == 10);
     }
 
-    // the parts live inside the program now
-    for (unsigned int s : shaders) glDeleteShader(s);
+    std::cout << "[Scenes], [Yaml] and [Files] messages from here on are meant to be there:\n";
+    files.write("test/broken.scn", "objects: [ { name: carA }");
+    check("a broken file gives nothing, no crash", !scenes.loadScene("test/broken.scn"));
+    check("a missing file too", !scenes.loadObject("test/nothing.gobj"));
 
-    return program;
+    files.write("test/typos.gobj", R"(
+postion: [1, 2, 3]
+components:
+  - Spinn: { speed: 5 }
+  - Spin: { speed: fast }
+  - Health: { heatlh: 5 }
+)");
+    auto typos = scenes.loadObject("test/typos.gobj");
+    check("typing mistakes are skipped", typos && typos->components.size() == 2
+                                         && typos->getComponent<SpinComponent>()->speed == 50.0f);
+
+    files.write("test/loop.gobj", "children:\n  - name: again\n    object: test/loop.gobj\n");
+    auto loop = scenes.loadObject("test/loop.gobj");
+    check("a file inside itself stops", loop && loop->children.size() == 1 && !loop->children[0]->source);
+
+    std::filesystem::remove_all(folder);
+    std::cout << "----\n";
+}
+
+// ---------------- entities
+
+void testEntities() {
+    std::cout << "---- entities\n";
+    EntityObjects object;
+    Entities& entities = object.entities;
+    const Entity a = entities.create();
+    const Entity b = entities.create();
+    const Entity c = entities.create();
+    for (Entity entity : { a, b, c }) entities.add(entity, Place{ .position = glm::vec3((float)entity.index) });
+    entities.add(a, Velocity{ glm::vec3(1.0f) });
+    entities.add(c, Velocity{ glm::vec3(2.0f) });
+
+    check("get finds the data", entities.get<Place>(b) && entities.get<Place>(b)->position.x == 1.0f);
+    check("no data of that type = null", !entities.get<Velocity>(b));
+    check("an empty Entity is never alive", !entities.alive(Entity{}));
+
+    int both = 0;
+    entities.each<Place, Velocity>([&](Entity entity, Place&, Velocity&) { if (entity == a || entity == c) both++; else both = -100; });
+    check("each only visits entities with both", both == 2);
+
+    object.update(0.5f);
+    check("update moves a and c, not b", entities.get<Place>(a)->position.x == 0.5f
+                                             && entities.get<Place>(b)->position.x == 1.0f
+                                             && entities.get<Place>(c)->position.x == 3.0f);
+
+    entities.destroy(a);
+    entities.destroy(a);   // twice must not matter
+    check("destroy waits for flush", entities.alive(a) && entities.get<Place>(a));
+    entities.flush();
+    check("after flush it's gone", !entities.alive(a) && !entities.get<Place>(a) && entities.count() == 2);
+    check("the list has no hole", entities.data<Place>().values.size() == 2 && entities.data<Velocity>().values.size() == 1);
+    check("the others kept their data", entities.get<Place>(b)->position.x == 1.0f && entities.get<Place>(c)->position.x == 3.0f);
+
+    const Entity d = entities.create();
+    entities.add(d, Place{});
+    check("the number is used again", d.index == a.index && d.generation != a.generation);
+    check("the old Entity doesn't reach the new one", !entities.get<Place>(a) && entities.get<Place>(d));
+
+    entities.remove<Velocity>(c);
+    check("remove takes only that type", !entities.get<Velocity>(c) && entities.get<Place>(c));
+
+    // sleep and wake
+    auto visited = [&](Entity wanted) {
+        bool found = false;
+        entities.each<Place>([&](Entity entity, Place&) { if (entity == wanted) found = true; });
+        return found;
+    };
+    entities.sleep(b);
+    check("a sleeping one is skipped", !visited(b) && visited(c));
+    check("it's still alive and keeps its data", entities.alive(b) && entities.get<Place>(b)->position.x == 1.0f);
+    entities.wake(b);
+    check("awake again", visited(b));
+
+    entities.sleep(b);
+    entities.destroy(b);
+    entities.flush();
+    const Entity e = entities.create();
+    entities.add(e, Place{});
+    check("a used number starts awake", e.index == b.index && visited(e));
+
+    // reserve and tryCreate
+    Entities small;
+    check("without reserve tryCreate gives nothing", !small.alive(small.tryCreate()));
+    small.reserve(2);
+    const Entity first  = small.tryCreate();
+    const Entity second = small.tryCreate();
+    const Entity third  = small.tryCreate();
+    check("tryCreate stops when it's full", small.alive(first) && small.alive(second) && !small.alive(third));
+    small.add(third, Place{});
+    check("add ignores the one that didn't fit", small.data<Place>().values.empty());
+    check("a new list gets the reserved room", small.data<Place>().values.capacity() >= 2);
+    small.destroy(first);
+    check("destroy makes room only after flush", !small.alive(small.tryCreate()));
+    small.flush();
+    check("now it fits", small.alive(small.tryCreate()));
+    check("create grows past the reserved room", small.alive(small.create()) && small.count() == 3);
+
+    // several threads. minimum 1, so it really uses them for this few
+    std::vector<int> squares(100);
+    parallelFor(100, [&](int i) { squares[i] = i * i; }, 1);
+    bool squaresRight = true;
+    for (int i = 0; i < 100; i++) if (squares[i] != i * i) squaresRight = false;
+    check("parallelFor works for any loop", squaresRight);
+
+    // everyone visited once, sleepers not at all
+    Entities many;
+    for (int i = 0; i < 10000; i++) {
+        const Entity entity = many.create();
+        many.add(entity, Place{});
+        if (i % 10 == 0) many.sleep(entity);
+    }
+    many.eachParallel<Place>([](Entity, Place& place) { place.position.x += 1.0f; });
+    bool allRight = true;
+    for (const Entity entity : many.data<Place>().owners)
+        if (many.get<Place>(entity)->position.x != (entity.index % 10 == 0 ? 0.0f : 1.0f)) allRight = false;
+    check("eachParallel visits everyone awake exactly once", allRight);
+
+    // what play does
+    EntityObjects recipe;
+    recipe.reserve = 20;
+    recipe.addComponent<CubeSpawner>()->count = 10.0f;
+    auto live = recipe.makeLive();
+    live->start();
+    check("playing fills the copy, not the recipe", live->entities.count() == 10 && recipe.entities.count() == 0);
+    check("the copy has the reserved room", live->entities.reserved == 20);
+    check("the script is on the copy", live->getComponent<CubeSpawner>()->pool() == live.get());
+    std::cout << "----\n";
 }
 
 int main() {
-    //TODO: we need to improve this path and variables. A better architecture would be a global VFS
-    //a VFS that you call file_name.type and it returns it. Not matter where it is (as long as the folder is registered), 
-    //no need for writing path
+    testFiles();
+    testFileChanges();
+    //testYaml();
+    testInputFiles();
+    testEntities();
 
-    // --------------- init
-
+    // ---------------- window
     if (!glfwInit()) {
         std::cout << "Failed to initialize GLFW" << std::endl;
-        glfwTerminate();
         return -1;
     }
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4); //working with OpenGL 4.6 decouple this
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);   // OpenGL 4.6
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    //glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE); //MAC OS, out of scope
-    //
-    GLFWwindow* window = glfwCreateWindow(800, 600, "DrakarLite", NULL, NULL);
-    if (window == NULL)
-    {
+
+    GLFWwindow* window = glfwCreateWindow(800, 600, "DrakarLite", nullptr, nullptr);
+    if (!window) {
         std::cout << "Failed to create GLFW window" << std::endl;
         glfwTerminate();
         return -1;
@@ -162,141 +499,41 @@ int main() {
     glfwMakeContextCurrent(window);
     glfwSwapInterval(0);   // no vsync, so the Stats panel shows the real speed
 
-
-    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
-    {
+    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
         std::cout << "Failed to initialize GLAD" << std::endl;
         glfwTerminate();
         return -1;
     }
 
-    glViewport(0, 0, 800, 600);
     glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
-    glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
-
-
-    //testing model loader
-
     glEnable(GL_DEPTH_TEST);
 
-    ModelData data = gltf::Load("assets/models/Cube/Cube.gltf");
-    auto model = std::make_unique<GLModel>(data);
-
-
-// -------------------- shaders
-
-    // std::vector<std::string> paths = { "assets/shaders/basic.vs", "assets/shaders/basic.fs" };
-    // std::vector<GLenum> kinds      = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }; //add more if using more types
-
-    // unsigned int shaderProgram = buildProgram(paths, kinds);
-
-    auto shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
-
-// ----------------- set up vertex and buffers data
-
-
-    // unsigned int VBO, VAO, EBO;
-    // glGenVertexArrays(1, &VAO);
-    // glGenBuffers(1, &VBO);
-    // glGenBuffers(1, &EBO);
-    // // bind the Vertex Array Object first, then bind and set vertex buffer(s), and then configure vertex attributes(s).
-    // glBindVertexArray(VAO);
-
-    // glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    // glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-
-    // glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-    // glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
-
-    // glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-    // glEnableVertexAttribArray(0);
-
-    // // note that this is allowed, the call to glVertexAttribPointer registered VBO as the vertex attribute's bound vertex buffer object so afterwards we can safely unbind
-    // glBindBuffer(GL_ARRAY_BUFFER, 0); 
-
-    // // remember: do NOT unbind the EBO while a VAO is active as the bound element buffer object IS stored in the VAO; keep the EBO bound.
-    // //glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
-    // // You can unbind the VAO afterwards so other VAO calls won't accidentally modify this VAO, but this rarely happens. Modifying other
-    // // VAOs requires a call to glBindVertexArray anyways so we generally don't unbind VAOs (nor VBOs) when it's not directly necessary.
-    // glBindVertexArray(0); 
-
-
-
-    // scripts reach the input and the world through the engine. init() isn't called, so it opens no window
+    // scripts reach the managers and the world through the engine. init() isn't called, so it opens no window
     Engine engine;
+    FileManager& files = engine.files();
+    files.addSource("assets", "assets", true);
+    files.addSource("config", "app/Config");
+    files.scan();
+
+    testSceneFiles();   // has its own FileManager
+
+    auto shader = std::make_unique<GLShader>(files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
     World& world = engine.world();
     InputManager& input = engine.input();
 
-    // ---------------- scene test: one car scene (the recipe), placed three times
-    auto car = std::make_shared<Scene>();
-    car->name = "car";
+    // ---------------- scene test
+    SceneFiles& scenes = engine.scenes();
 
-    auto body = std::make_unique<GameItem>();
-    body->name = "body";
-    body->addComponent<MeshComponent>()->model = model.get();
-    body->addComponent<SpinComponent>();
-    body->addComponent<HealthComponent>();
-    car->gameItems.push_back(std::move(body));
-
-    world.root = std::make_shared<Scene>();
-    world.root->name = "root";
-
-    // the game's camera, used while playing
-    auto camera = std::make_unique<GameItem>();
-    camera->name = "camera";
-    camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
-    camera->addComponent<CameraComponent>()->main = true;
-    world.root->gameItems.push_back(std::move(camera));
-
-    auto carA = std::make_unique<GameItem>();
-    carA->name = "carA";
-    carA->transform.position.x = -2.0f;
-    carA->scene = car;
-    carA->addComponent<FollowScript>()->target = "carB";
-    world.root->gameItems.push_back(std::move(carA));
-
-    auto carB = std::make_unique<GameItem>();
-    carB->name = "carB";
-    carB->transform.position.x = 2.0f;
-    carB->scene = car;
-    carB->addComponent<PlayerScript>();
-    world.root->gameItems.push_back(std::move(carB));
-
-    // the same car again, this time in a box on the window
-    auto carBox = std::make_unique<CanvasItem>();
-    carBox->name = "carBox";
-    carBox->transform.position = glm::vec2(0.53f, 0.53f);
-    carBox->transform.size = glm::vec2(200.0f);
-    carBox->scene = car;
-    world.root->canvasItems.push_back(std::move(carBox));
-
-    // a canvas item with a 3D component directly on it, no scene needed
-    auto meshBox = std::make_unique<CanvasItem>();
-    meshBox->name = "meshBox";
-    meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
-    meshBox->transform.size = glm::vec2(150.0f);
-    meshBox->addComponent<MeshComponent>()->model = model.get();
-    world.root->canvasItems.push_back(std::move(meshBox));
-
-    // the engine scripts sit on items too, in their own scene
-    auto playControls = std::make_unique<GameItem>();
-    playControls->name = "playControls";
-    playControls->addComponent<PlayControls>();
-
-    // the editor's camera, used while stopped. Starts at the same place as the game's
-    auto viewport = std::make_unique<GameItem>();
-    viewport->name = "viewport";
-    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    viewport->transform.rotation.x = -5.7f;
-    viewport->addComponent<CameraComponent>();
-    viewport->addComponent<ViewportCamera>();
-
-    world.tools = std::make_shared<Scene>();
-    world.tools->name = "tools";
-    world.tools->gameItems.push_back(std::move(playControls));
-    world.tools->gameItems.push_back(std::move(viewport));
+    world.root = scenes.loadScene("assets/scenes/root.scn");
+    auto tools = scenes.loadScene("assets/scenes/tools.scn");
+    if (!world.root || !tools || !findCamera(*tools).camera) {
+        std::cerr << "root.scn and tools.scn must load, and tools.scn needs a camera\n";
+        scenes.models.clear();
+        shader.reset();
+        glfwTerminate();
+        return -1;
+    }
+    world.tools = tools->makeLive();   // engine scripts always run, so they need their own copy right away
     world.tools->start();
 
     // ---------------- input test
@@ -314,38 +551,25 @@ int main() {
     FakePad* pad = fakePad.get();   // only to plug it in and out below
     input.devices.push_back(std::move(fakePad));
 
-    input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
-    input.bind("System", "Quit",      { { "Escape" } });
-    input.bind("System", "Play",      { { "P" } });
-    input.bind("System", "Pause",     { { "O" } });
-    input.bind("System", "PlugPad",   { { "F1" } });
+    input.load(files, "config/engine_input.yaml");
+    input.load(files, "config/input.yaml");
 
-    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
-    input.bind("Viewport", "Look",    { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    input.bind("Viewport", "Look",    { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
-    input.bind("Viewport", "Fly",     { { "W" }, {  0.0f,  1.0f } });
-    input.bind("Viewport", "Fly",     { { "S" }, {  0.0f, -1.0f } });
-    input.bind("Viewport", "Fly",     { { "A" }, { -1.0f,  0.0f } });
-    input.bind("Viewport", "Fly",     { { "D" }, {  1.0f,  0.0f } });
-    input.bind("Viewport", "FlyFast", { { "LeftShift" } });
+    // only here, so not in the files: the engine has no pad yet
+    input.bind("System",   "PlugPad",     { { "F1" } });
+    input.bind("Gameplay", "MoveForward", { { "PadLeftY" } });   // a stick goes both ways: pulled back is negative
+    input.bind("Gameplay", "MoveRight",   { { "PadLeftX" } });
+    input.bind("Gameplay", "Jump",        { { "PadSouth" } });
 
-    input.bind("Gameplay", "Move",    { { "W" }, {  0.0f,  1.0f } });
-    input.bind("Gameplay", "Move",    { { "S" }, {  0.0f, -1.0f } });
-    input.bind("Gameplay", "Move",    { { "A" }, { -1.0f,  0.0f } });
-    input.bind("Gameplay", "Move",    { { "D" }, {  1.0f,  0.0f } });
-    input.bind("Gameplay", "Move",    { { "PadLeftX" }, { 1.0f, 0.0f } });
-    input.bind("Gameplay", "Move",    { { "PadLeftY" }, { 0.0f, 1.0f } });
-    input.bind("Gameplay", "Sprint",  { { "LeftShift" } });
-    input.bind("Gameplay", "Jump",    { { "Space" } });
-    input.bind("Gameplay", "Jump",    { { "PadSouth" } });
-    input.bind("Gameplay", "Grow",    { { "MouseWheel" } });
-    input.bind("Gameplay", "Reset",   { { "LeftCtrl", "R" } });
+    // ---------------- entity test
+    // root.scn has the cubes, the scene does the rest
+    double updateTime = 0.0, drawTime = 0.0;   // ms, smoothed so they can be read
+    bool useThreads = true;                    // a switch in the panel, to compare
 
-    std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
-              << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
-              << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
-              << "The left cube follows the right one and jumps along\n"
-              << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
+    // std::cout << "P = play / stop, O = pause, ESC = quit. While playing, the right cube:\n"
+    //           << "WASD = move, SHIFT = faster, SPACE = jump, wheel = size,\n"
+    //           << "CTRL+R = back to the start, F1 = plug the pretend gamepad in / out\n"
+    //           << "The left cube follows the right one and jumps along\n"
+    //           << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
 
     // ---------------- editor test
     // after our own scroll callback: ImGui passes the wheel on to the callback that was there before
@@ -360,10 +584,10 @@ int main() {
     editor.addPanel<SceneTreePanel>();
     editor.addPanel<InspectorPanel>();
 
-    float lastTime  = (float)glfwGetTime();
+    // ---------------- every frame
+    float lastTime = (float)glfwGetTime();
 
-    while(!glfwWindowShouldClose(window))
-    {
+    while (!glfwWindowShouldClose(window)) {
         // the bottom layer follows the game, same as in Engine::frame
         if (world.live) input.open("Gameplay");
         else            input.close("Gameplay");
@@ -383,51 +607,55 @@ int main() {
             std::cout << "pretend gamepad " << (pad->plugged ? "plugged in" : "unplugged") << "\n";
         }
 
-        world.update(dt);   // the scripts do the rest
+        double started = glfwGetTime();
+        world.update(dt);   // the scripts and the entities do the rest
+        updateTime += ((glfwGetTime() - started) * 1000.0 - updateTime) * 0.05;
 
-        // on play, damage carA only: carB and the recipe must stay at 100
-        // the names can be changed in the inspector now, so they may not be found
-        GameItem* liveA = world.live ? world.live->find("carA") : nullptr;
-        GameItem* liveB = world.live ? world.live->find("carB") : nullptr;
-        if (input.pressed("Play") && liveA && liveB && car->find("body")) {
-            auto* healthA = liveA->scene->find("body")->getComponent<HealthComponent>();
-            auto* healthB = liveB->scene->find("body")->getComponent<HealthComponent>();
-            auto* recipe  = car->find("body")->getComponent<HealthComponent>();
-            healthA->health -= 25.0f;
-            std::cout << "carA " << healthA->health << ", carB " << healthB->health
-                      << ", recipe " << recipe->health << "\n";
+        // on play, damage carA only: carB and the file must stay at 100
+        // the names can be changed in the inspector and the files, so they may not be found
+        GameObject* liveA = world.live ? world.live->find("carA") : nullptr;
+        GameObject* liveB = world.live ? world.live->find("carB") : nullptr;
+        auto car = scenes.loadObject("assets/objects/car.gobj");   // already loaded, so this only looks it up
+        if (input.pressed("Play") && liveA && liveB && car) {
+            auto* healthA = liveA->getComponent<HealthComponent>();
+            auto* healthB = liveB->getComponent<HealthComponent>();
+            auto* recipe  = car->getComponent<HealthComponent>();
+            if (healthA && healthB && recipe) {
+                healthA->health -= 25.0f;
+                std::cout << "carA " << healthA->health << ", carB " << healthB->health
+                          << ", car.gobj " << recipe->health << "\n";
+            }
         }
 
         Scene& scene = world.active();
 
         // playing: the game's camera. Stopped: the editor's
-        const FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
-        shader->setMat4("projection", eye.camera->projection(800.0f / 600.0f));
-        shader->setMat4("view", eye.camera->view(eye.world));
+        FoundCamera eye = findCamera(world.live ? *world.live : *world.tools);
+        if (!eye.camera) eye = findCamera(*world.tools);   // the game's scene has none
+        const glm::mat4 projection = eye.camera->projection(800.0f / 600.0f);
+        const glm::mat4 view       = eye.camera->view(eye.world);
+        shader->setMat4("projection", projection);
+        shader->setMat4("view", view);
         shader->setInt("texture_diffuse", 0);
 
-        for (const auto& item : scene.gameItems)
-            item->draw(glm::mat4(1.0f), *shader);
+        for (const auto& object : scene.gameObjects)
+            object->draw(glm::mat4(1.0f), *shader);
+
+        started = glfwGetTime();
+        for (const auto& object : scene.entityObjects)
+            object->draw(glm::mat4(1.0f), *shader);
+        drawTime += ((glfwGetTime() - started) * 1000.0 - drawTime) * 0.05;
 
         // canvas goes last, on top of the world. Each box is a small window with its own camera
-        // for now only the 3D items of top-level boxes: 2D items need a 2D shader
+        // for now only the 3D objects of top-level boxes: 2D objects need a 2D shader
         int windowWidth, windowHeight;
         glfwGetFramebufferSize(window, &windowWidth, &windowHeight);
 
-        for (const auto& item : scene.canvasItems) {
-            int w = (int)item->transform.size.x;
-            int h = (int)item->transform.size.y;
-            int x = (int)(item->transform.position.x * windowWidth);
-            int y = windowHeight - (int)(item->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
-
-            // clear only this box, so the world can't cover it
-            //this clears a section of the screen
-            //glViewport(x, y, w, h);
-            // glScissor(x, y, w, h);
-            // glEnable(GL_SCISSOR_TEST);
-            // glClearColor(0.1f, 0.1f, 0.1f, 1.0f); 
-            // glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            // glDisable(GL_SCISSOR_TEST);
+        for (const auto& object : scene.canvasObjects) {
+            int w = (int)object->transform.size.x;
+            int h = (int)object->transform.size.y;
+            int x = (int)(object->transform.position.x * windowWidth);
+            int y = windowHeight - (int)(object->transform.position.y * windowHeight) - h;   // OpenGL counts y from the bottom
 
             // clear only this box's depth, so the world can't cover it
             glViewport(x, y, w, h);
@@ -439,24 +667,41 @@ int main() {
             shader->setMat4("projection", glm::perspective(glm::radians(45.0f), (float)w / h, 0.1f, 100.0f));
             shader->setMat4("view", glm::lookAt(glm::vec3(0.0f, 1.0f, 5.0f), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
 
-            for (const auto& component : item->components)
+            for (const auto& component : object->components)
                 component->draw(glm::mat4(1.0f), *shader);
 
-            if (item->scene) {
-                for (const auto& child : item->scene->gameItems)
+            if (object->scene) {
+                for (const auto& child : object->scene->gameObjects)
+                    child->draw(glm::mat4(1.0f), *shader);
+                for (const auto& child : object->scene->entityObjects)
                     child->draw(glm::mat4(1.0f), *shader);
             }
         }
 
-        // back to the full window for the next frame
+        // back to the full window for the next frame. Follows resizing too
         glViewport(0, 0, windowWidth, windowHeight);
-        glClearColor(0.2f, 0.3f, 0.3f, 1.0f);
 
         // the editor goes over everything
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         editor.draw();
+        ImGui::Begin("Entities");
+        for (const auto& object : scene.entityObjects) {
+            const Entities& entities = object->entities;
+            const int asleep = (int)std::count(entities.asleep.begin(), entities.asleep.end(), 1);
+            ImGui::Text("%s: %d, %d asleep, room for %d", object->name.c_str(), (int)entities.count(), asleep, object->reserve);
+        }
+        ImGui::Text("update: %.2f ms", updateTime);
+        ImGui::Text("draw: %.2f ms (processor only)", drawTime);
+        if (ImGui::Checkbox("use all threads", &useThreads))
+            omp_set_num_threads(useThreads ? omp_get_num_procs() : 1);
+        ImGui::SameLine();
+        ImGui::Text("(%d)", omp_get_max_threads());
+        ImGui::Text("while playing:");
+        ImGui::Text("C = 1000 more, T = 1000 more if there is room");
+        ImGui::Text("X = 1000 fewer, Z = 1000 to sleep, V = wake all");
+        ImGui::End();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -469,14 +714,13 @@ int main() {
         glfwPollEvents();
     }
 
-    //glDeleteVertexArrays(1, &VAO);
-    //glDeleteBuffers(1, &VBO);
-   // glDeleteBuffers(1, &EBO);
+    // ---------------- close
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();
 
-    model.reset(); //cleaning model data
+    // these live on the graphics card, so they go before the window
+    scenes.models.clear();
     shader.reset();
 
     glfwTerminate();

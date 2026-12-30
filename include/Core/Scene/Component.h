@@ -2,22 +2,37 @@
 
 #include <memory>
 #include <glm/glm.hpp>
+#include "Core/Scene/Fields.h"
 #include "Render/API/IShader.h"
 
-struct Item;
+struct Object;
 
 // base of every component. The functions do nothing here, each type overrides the ones it needs
 struct Component {
-    Item* owner = nullptr;   // the item that holds this component
+    Object* owner = nullptr;   // the object that holds this component
 
     virtual ~Component() = default;
 
-    // a new component with the same values. Every type has to write its own
-    virtual std::unique_ptr<Component> clone() const = 0;
+    // makes a new component with the same values. makeComponent fills it in, so no type has to write its own
+    std::unique_ptr<Component> (*copy)(const Component&) = nullptr;
+
+    // the values a file may set, by name. Only what someone would want to change, not things worked out while playing
+    //   void fields(Fields& f) override { f.add("speed", speed); }
+    virtual void fields(Fields& /*f*/) {}
 
     virtual void start() {}                 // once, when play starts
     virtual void update(float /*dt*/) {}    // every frame while playing. dt = seconds since the last frame
 
-    // world = where to draw. The item passes it in, so the same component works on a GameItem and a CanvasItem
+    // world = where to draw. The object passes it in, so the same component works on a GameObject and a CanvasObject
     virtual void draw(const glm::mat4& /*world*/, IShader& /*shader*/) const {}
 };
+
+// every component on an object has to be made with this: only here the exact type is known, so it can remember how to copy it
+template<typename T>
+std::unique_ptr<T> makeComponent() {
+    auto component = std::make_unique<T>();
+    component->copy = [](const Component& from) -> std::unique_ptr<Component> {
+        return std::make_unique<T>(static_cast<const T&>(from));
+    };
+    return component;
+}

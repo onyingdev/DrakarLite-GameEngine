@@ -4,8 +4,6 @@
 
 // play / stop / pause. Has to be an EngineScript: a normal one could never start a stopped game
 struct PlayControls : EngineScript {
-    std::unique_ptr<Component> clone() const override { return std::make_unique<PlayControls>(*this); }
-
     void tick(float /*dt*/) override {
         if (input().pressed("Play")) {
             if (world().live) world().stop();

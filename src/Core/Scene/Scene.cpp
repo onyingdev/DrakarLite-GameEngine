@@ -4,33 +4,36 @@ std::shared_ptr<Scene> Scene::makeLive() const
 {
     auto live = std::make_shared<Scene>();
     live->name = name;
-    for (const auto& item : gameItems)   live->gameItems.push_back(item->makeLive());
-    for (const auto& item : canvasItems) live->canvasItems.push_back(item->makeLive());
+    for (const auto& object : gameObjects)   live->gameObjects.push_back(object->makeLive());
+    for (const auto& object : canvasObjects) live->canvasObjects.push_back(object->makeLive());
+    for (const auto& object : entityObjects) live->entityObjects.push_back(object->makeLive());
     return live;
 }
 
 void Scene::start()
 {
-    for (const auto& item : gameItems)   item->start();
-    for (const auto& item : canvasItems) item->start();
+    for (const auto& object : gameObjects)   object->start();
+    for (const auto& object : canvasObjects) object->start();
+    for (const auto& object : entityObjects) object->start();
 }
 
 void Scene::update(float dt)
 {
-    for (const auto& item : gameItems)   item->update(dt);
-    for (const auto& item : canvasItems) item->update(dt);
+    for (const auto& object : gameObjects)   object->update(dt);
+    for (const auto& object : canvasObjects) object->update(dt);
+    for (const auto& object : entityObjects) object->update(dt);   // one after the other, each uses all cores itself
 }
 
-static GameItem* findIn(const std::vector<std::unique_ptr<GameItem>>& items, const std::string& itemName)
+static GameObject* findIn(const std::vector<std::unique_ptr<GameObject>>& objects, const std::string& objectName)
 {
-    for (const auto& item : items) {
-        if (item->name == itemName) return item.get();
-        if (GameItem* found = findIn(item->children, itemName)) return found;
+    for (const auto& object : objects) {
+        if (object->name == objectName) return object.get();
+        if (GameObject* found = findIn(object->children, objectName)) return found;
     }
     return nullptr;
 }
 
-GameItem* Scene::find(const std::string& itemName) const
+GameObject* Scene::find(const std::string& objectName) const
 {
-    return findIn(gameItems, itemName);
+    return findIn(gameObjects, objectName);
 }

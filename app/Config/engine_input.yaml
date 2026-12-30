@@ -1,0 +1,19 @@
+# Keys of the engine and the editor: play, pause, quit and the camera while stopped
+# The game's own keys are in input.yaml. How to write a line is explained there too
+alwaysOn: [System, Viewport]   # these groups answer whatever is open
+
+actions:
+  System:
+    Quit: Escape
+    Play: P
+    Pause: O
+
+  # same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
+  Viewport:
+    LookX: MouseRight+MouseX   # drag
+    LookY: MouseRight+MouseY
+    FlyForward: W
+    FlyBackward: S
+    FlyLeft: A
+    FlyRight: D
+    FlyFast: LeftShift

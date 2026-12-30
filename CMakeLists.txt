@@ -18,13 +18,23 @@ set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)                      # Linux only looks nex
 
 add_subdirectory(vendor)
 
+# components and scripts put themselves in the engine's list, so a new .cpp in these folders is all it takes
+# CONFIGURE_DEPENDS: every build looks for new files
+file(GLOB ENGINE_COMPONENTS CONFIGURE_DEPENDS src/Components/*.cpp src/Core/Assets/Scripts/*.cpp)
+file(GLOB GAME_SCRIPTS      CONFIGURE_DEPENDS assets/scripts/*.cpp)
+
 # shared (.dll / .so), so the programs and later the compiled scripts all use the same engine
 add_library(DrakarEngine SHARED
-    src/Components/CameraComponent.cpp
+    ${ENGINE_COMPONENTS}
+    src/Core/FileManager.cpp
     src/Core/InputManager.cpp
+    src/Core/Yaml.cpp
     src/Core/engine.cpp
-    src/Core/Scene/Item.cpp
+    src/Core/Scene/ComponentTypes.cpp
+    src/Core/Scene/EntityObjects.cpp
+    src/Core/Scene/Object.cpp
     src/Core/Scene/Scene.cpp
+    src/Core/Scene/SceneFiles.cpp
     src/Core/Services/GLFWKeyboard.cpp
     src/Core/Services/GLFWMouse.cpp
     src/Editor/Editor.cpp
@@ -38,22 +48,36 @@ add_library(DrakarEngine SHARED
     src/Render/Assets/GLTFLoader.cpp
 )
 target_include_directories(DrakarEngine PUBLIC include)
-target_include_directories(DrakarEngine PUBLIC assets)   # game scripts: "scripts/PlayerScript.h"
 target_link_libraries(DrakarEngine PUBLIC glad glfw glm imgui)
-target_link_libraries(DrakarEngine PRIVATE tinygltf)
+
+# several threads for the entities. Part of GCC, on Windows and Linux
+# PUBLIC: parallelFor is in a header, so the scripts need it too
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+target_link_libraries(DrakarEngine PUBLIC OpenMP::OpenMP_CXX)
+
+target_link_libraries(DrakarEngine PRIVATE tinygltf ryml)
 target_compile_options(DrakarEngine PRIVATE -Wall -Wextra)
+
+# the game's scripts, compiled once and put in both programs. The engine doesn't know them
+# OBJECT: in a STATIC library the linker would throw them away, because nothing calls them by name
+add_library(GameScripts OBJECT ${GAME_SCRIPTS})
+target_include_directories(GameScripts PUBLIC assets)    # "scripts/PlayerScript.h"
+target_link_libraries(GameScripts PRIVATE DrakarEngine)
 
 # testing executable
 add_executable(Testing testing.cpp)
 target_link_libraries(Testing PRIVATE glfw glad)
-target_link_libraries(Testing PRIVATE DrakarEngine)
+target_link_libraries(Testing PRIVATE DrakarEngine GameScripts)
+target_link_libraries(Testing PRIVATE ryml)   # to try out new YAML files here, keep it after the engine
 
 add_custom_command(TARGET Testing POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets)
+            ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:Testing>/assets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_SOURCE_DIR}/app $<TARGET_FILE_DIR:Testing>/app)       
 
 add_executable(DrakarLite main.cpp)
-target_link_libraries(DrakarLite PRIVATE DrakarEngine)
+target_link_libraries(DrakarLite PRIVATE DrakarEngine GameScripts)
 
 # cmake -B build                # re-configure (the generator is already cached in build/)
 # cmake --build build -j        # build everything

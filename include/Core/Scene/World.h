@@ -7,7 +7,7 @@
 struct World {
     std::shared_ptr<Scene> root;   // the recipe: what the file holds. Playing never changes it
     std::shared_ptr<Scene> live;   // the cake: made from root when play starts, empty when stopped
-    std::shared_ptr<Scene> tools;  // engine scripts: never copied, always running, never drawn
+    std::shared_ptr<Scene> tools;  // engine scripts: always running, never drawn. From a file: loadScene(path)->makeLive()
     bool paused = false;           // time stands still, but scripts still run, so a pause menu can react
 
     void play() {

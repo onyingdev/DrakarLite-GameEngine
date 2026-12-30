@@ -4,9 +4,11 @@
 #include <string>
 #include "Render/API/IShader.h"
 
+struct FileManager;
+
 class GLShader : public IShader {
     public:
-        GLShader(const std::string& vertexPath, const std::string& fragmentPath);
+        GLShader(FileManager& files, const std::string& vertexPath, const std::string& fragmentPath);
         ~GLShader() override;
 
         GLShader(const GLShader&) = delete;

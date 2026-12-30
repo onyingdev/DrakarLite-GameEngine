@@ -14,31 +14,17 @@
 #include "Render/API/IWindow.h"
 #include "Render/GL/GLFWWindow.h"
 
-//model loading
-#include "Render/API/IModel.h"
-#include "Render/Assets/ModelData.h"
-#include "Render/Assets/GLTFLoader.h"
-#include "Render/GL/GLmodel.h"
-
 // shaders
 #include "Render/API/IShader.h"
 #include "Render/GL/GLShader.h"
 
 //components
 #include "Components/CameraComponent.h"
-#include "Components/MeshComponent.h"
-#include "Components/SpinComponent.h"
 
 //editor
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
-
-//scripts
-#include "Core/Assets/Scripts/PlayControls.h"
-#include "Core/Assets/Scripts/ViewportCamera.h"
-#include "scripts/FollowScript.h"     // game scripts, only for the test scene
-#include "scripts/PlayerScript.h"
 
 // kept here and not in the header, so there is only ever one
 static Engine* s_instance = nullptr;
@@ -49,9 +35,14 @@ Engine::~Engine() { shutdown(); if (s_instance == this) s_instance = nullptr; }
 Engine& Engine::instance() { return *s_instance; }
 
 void Engine::init() {
-    //here goes vfs mounting
-    //load config core
     std::cout << "[Engine starting]" << std::endl;
+
+    // before anything loads a file. Later mods are added after it, so theirs win
+    m_files.addSource("assets", "assets", true);
+    m_files.addSource("config", "app/Config");
+    m_files.scan();
+
+    //load config core
     //read engine settings and other debug settings
 
     //build window
@@ -71,109 +62,24 @@ void Engine::init() {
     m_editor.addPanel<SceneTreePanel>();
     m_editor.addPanel<InspectorPanel>();
 
-    //test bindings, remove once they load from input.yaml
-    m_input.alwaysOn = { "System", "Viewport" };   // the other groups answer only while open and on top
-    m_input.bind("System",   "Quit", { { "Escape" } });
-    m_input.bind("System",   "Play", { { "P" } });
-    m_input.bind("System",   "Pause", { { "O" } });
+    // keys. A file that can't be read only prints a message: the engine still runs, without those keys
+    m_input.load(m_files, "config/engine_input.yaml");
+    m_input.load(m_files, "config/input.yaml");
 
-    // same keys as Gameplay, but only ViewportCamera asks for these, and it only runs while stopped
-    m_input.bind("Viewport", "Look", { { "MouseRight", "MouseX" }, { 1.0f, 0.0f } });   // drag
-    m_input.bind("Viewport", "Look", { { "MouseRight", "MouseY" }, { 0.0f, 1.0f } });
-    m_input.bind("Viewport", "Fly",  { { "W" }, {  0.0f,  1.0f } });
-    m_input.bind("Viewport", "Fly",  { { "S" }, {  0.0f, -1.0f } });
-    m_input.bind("Viewport", "Fly",  { { "A" }, { -1.0f,  0.0f } });
-    m_input.bind("Viewport", "Fly",  { { "D" }, {  1.0f,  0.0f } });
-    m_input.bind("Viewport", "FlyFast", { { "LeftShift" } });
+    //TODO: decouple for a custom shader loader interface
+    m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
 
-    m_input.bind("Gameplay", "Move", { { "W" }, {  0.0f,  1.0f } });
-    m_input.bind("Gameplay", "Move", { { "S" }, {  0.0f, -1.0f } });
-    m_input.bind("Gameplay", "Move", { { "A" }, { -1.0f,  0.0f } });
-    m_input.bind("Gameplay", "Move", { { "D" }, {  1.0f,  0.0f } });
-    m_input.bind("Gameplay", "Sprint", { { "LeftShift" } });
-    m_input.bind("Gameplay", "Jump",   { { "Space" } });
-    m_input.bind("Gameplay", "Grow",   { { "MouseWheel" } });
-    m_input.bind("Gameplay", "Reset",  { { "LeftCtrl", "R" } });
+    m_world.root = m_scenes.loadScene("assets/scenes/root.scn");
+    auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
+    if (!m_world.root || !tools) throw std::runtime_error("[Engine] root.scn and tools.scn must load, see the messages above");
 
-    //TODO: decouple for a custom shader loader interface and models too
-    m_shader = std::make_unique<GLShader>("assets/shaders/basic.vs", "assets/shaders/basic.fs");
-    ModelData data = gltf::Load("assets/models/911/porsche.gltf");
-    model = std::make_unique<GLModel>(data);
-
-    //test scene, remove once scenes load from files: one car scene, placed twice
-    auto car = std::make_shared<Scene>();
-    car->name = "car";
-
-    auto body = std::make_unique<GameItem>();
-    body->name = "body";
-    body->addComponent<MeshComponent>()->model = model.get();
-    body->addComponent<SpinComponent>();
-    car->gameItems.push_back(std::move(body));
-
-    m_world.root = std::make_shared<Scene>();
-    m_world.root->name = "root";
-
-    // the camera is an item like any other: move or turn the item to move the view
-    auto camera = std::make_unique<GameItem>();
-    camera->name = "camera";
-    camera->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    camera->transform.rotation.x = -5.7f;   // slightly down, towards the middle
-    camera->addComponent<CameraComponent>()->main = true;
-    m_world.root->gameItems.push_back(std::move(camera));
-
-    auto carA = std::make_unique<GameItem>();
-    carA->name = "carA";
-    carA->transform.position.x = -2.0f;
-    carA->scene = car;
-    carA->addComponent<FollowScript>()->target = "carB";
-    m_world.root->gameItems.push_back(std::move(carA));
-
-    auto carB = std::make_unique<GameItem>();
-    carB->name = "carB";
-    carB->transform.position.x = 2.0f;
-    carB->scene = car;
-    carB->addComponent<PlayerScript>();
-    m_world.root->gameItems.push_back(std::move(carB));
-
-    // the same car in a box on the window
-    auto carBox = std::make_unique<CanvasItem>();
-    carBox->name = "carBox";
-    carBox->transform.position = glm::vec2(0.8f, 0.03f);   // top-right corner
-    carBox->transform.size = glm::vec2(200.0f);
-    carBox->scene = car;
-    m_world.root->canvasItems.push_back(std::move(carBox));
-
-    // a canvas item with a 3D component directly on it, no scene needed
-    auto meshBox = std::make_unique<CanvasItem>();
-    meshBox->name = "meshBox";
-    meshBox->transform.position = glm::vec2(0.02f, 0.03f);   // top-left corner
-    meshBox->transform.size = glm::vec2(150.0f);
-    meshBox->addComponent<MeshComponent>()->model = model.get();
-    m_world.root->canvasItems.push_back(std::move(meshBox));
-
-    // the engine scripts sit on items too, in their own scene
-    auto playControls = std::make_unique<GameItem>();
-    playControls->name = "playControls";
-    playControls->addComponent<PlayControls>();
-
-    // the editor's camera, used while stopped. Starts at the same place as the game's
-    auto viewport = std::make_unique<GameItem>();
-    viewport->name = "viewport";
-    viewport->transform.position = glm::vec3(0.0f, 1.0f, 10.0f);
-    viewport->transform.rotation.x = -5.7f;
-    viewport->addComponent<CameraComponent>();
-    viewport->addComponent<ViewportCamera>();
-
-    m_world.tools = std::make_shared<Scene>();
-    m_world.tools->name = "tools";
-    m_world.tools->gameItems.push_back(std::move(playControls));
-    m_world.tools->gameItems.push_back(std::move(viewport));
+    m_world.tools = tools->makeLive();   // engine scripts always run, so they need their own copy right away
     m_world.tools->start();
 
     m_world.play();   // no editor yet, so the game starts right away
 
     if (!findCamera(m_world.active()).camera)
-        std::cerr << "[Engine] the scene has no camera, its 3D items won't be drawn" << std::endl;
+        std::cerr << "[Engine] the scene has no camera, its 3D objects won't be drawn" << std::endl;
 
     m_lastFrame = static_cast<float>(m_window->time());   // so loading time doesn't count as the first frame
 }
@@ -218,21 +124,23 @@ void Engine::frame() {
         m_shader->setMat4("projection", eye.camera->projection(aspect));
         m_shader->setMat4("view", eye.camera->view(eye.world));
 
-        for (const auto& item : m_world.active().gameItems)
-            item->draw(glm::mat4(1.0f), *m_shader);
+        for (const auto& object : m_world.active().gameObjects)
+            object->draw(glm::mat4(1.0f), *m_shader);
+        for (const auto& object : m_world.active().entityObjects)
+            object->draw(glm::mat4(1.0f), *m_shader);
     }
 
     m_renderer->finishWindow();  // copy the finished picture onto the window
 
     // canvas goes last, straight onto the window. A box looks through the camera
     // in its own scene. Without one it gets a default camera, a few steps back and slightly above
-    // for now only the 3D content of top-level boxes: 2D items need a 2D shader
-    for (const auto& item : m_world.active().canvasItems) {
-        const glm::vec2 size = item->transform.size;
-        m_renderer->beginCanvasBox(item->transform.position, size);
+    // for now only the 3D content of top-level boxes: 2D objects need a 2D shader
+    for (const auto& object : m_world.active().canvasObjects) {
+        const glm::vec2 size = object->transform.size;
+        m_renderer->beginCanvasBox(object->transform.position, size);
 
         FoundCamera boxEye;
-        if (item->scene) boxEye = findCamera(*item->scene);
+        if (object->scene) boxEye = findCamera(*object->scene);
 
         const CameraComponent defaultCamera;
         if (!boxEye.camera) {
@@ -246,11 +154,13 @@ void Engine::frame() {
         m_shader->setMat4("projection", boxEye.camera->projection(size.x / size.y));
         m_shader->setMat4("view", boxEye.camera->view(boxEye.world));
 
-        for (const auto& component : item->components)
+        for (const auto& component : object->components)
             component->draw(glm::mat4(1.0f), *m_shader);
 
-        if (item->scene) {
-            for (const auto& child : item->scene->gameItems)
+        if (object->scene) {
+            for (const auto& child : object->scene->gameObjects)
+                child->draw(glm::mat4(1.0f), *m_shader);
+            for (const auto& child : object->scene->entityObjects)
                 child->draw(glm::mat4(1.0f), *m_shader);
         }
     }
@@ -271,10 +181,12 @@ void Engine::frame() {
 void Engine::shutdown() {
     //clears and resets everthing, shaders, scenes, objects, camera and shutsdown jobs
     //unload scenes from memory, for now simply turn it off
-    m_world.live.reset();   // the world goes first: its components point to the model
+    m_world.live.reset();   // the world goes first: its components point to the models
     m_world.root.reset();
     m_world.tools.reset();
-    model.reset(); //model cleanup
+    m_scenes.scenes.clear();
+    m_scenes.objects.clear();
+    m_scenes.models.clear(); // while the window still exists
     m_shader.reset();
     if (!m_window) return;
 

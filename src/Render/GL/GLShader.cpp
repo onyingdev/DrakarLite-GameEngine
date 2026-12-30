@@ -1,25 +1,21 @@
 #include "Render/GL/GLShader.h"
+#include "Core/FileManager.h"
 
 #include <glm/gtc/type_ptr.hpp>
-#include <fstream>
-#include <sstream>
 #include <stdexcept>
 
-GLShader::GLShader(const std::string& vertexPath, const std::string& fragmentPath)
+GLShader::GLShader(FileManager& files, const std::string& vertexPath, const std::string& fragmentPath)
 {
     const std::string paths[2] = { vertexPath, fragmentPath };
     const GLenum kinds[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
     GLuint shaders[2] = { 0, 0 };
 
     for (int i = 0; i < 2; i++) {
-        std::ifstream file(paths[i]);
-        if (!file.is_open()) {
+        std::string code;
+        if (!files.read(paths[i], code)) {
             if (shaders[0]) glDeleteShader(shaders[0]);
             throw std::runtime_error("[GLShader] cannot open " + paths[i]);
         }
-        std::stringstream text;
-        text << file.rdbuf();
-        const std::string code = text.str();
         const char* src = code.c_str();
 
         shaders[i] = glCreateShader(kinds[i]);
