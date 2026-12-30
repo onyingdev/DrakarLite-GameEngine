@@ -108,8 +108,10 @@ struct FieldReader : Fields {
     std::vector<std::string> names;     // everything the component has, for checkNames
 
     void add(const std::string& name, float& value) override       { names.push_back(name); readValue(node, name, value, where); }
+    void add(const std::string& name, int& value) override         { names.push_back(name); readValue(node, name, value, where); }
     void add(const std::string& name, bool& value) override        { names.push_back(name); readValue(node, name, value, where); }
     void add(const std::string& name, std::string& value) override { names.push_back(name); readValue(node, name, value, where); }
+    void add(const std::string& name, glm::vec3& value) override   { names.push_back(name); readValue(node, name, value, where); }
 };
 
 // ----------------- SceneFiles
@@ -161,7 +163,7 @@ std::shared_ptr<Scene> SceneFiles::loadScene(const std::string& file, const std:
 
 const IModel* SceneFiles::loadModel(const std::string& file, const std::string& user) {
     const std::string path = FileManager::clean(file);
-    files.records[user].uses.insert(path);
+    if (!user.empty()) files.records[user].uses.insert(path);
     if (!models.contains(path)) {
         ModelData data = gltf::Load(files, path);
         if (data.valid) models[path] = std::make_unique<GLModel>(data);

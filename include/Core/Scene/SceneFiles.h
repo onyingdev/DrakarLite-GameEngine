@@ -32,7 +32,7 @@ struct SceneFiles {
 
     // one model per file, however many objects show it. Null if it can't be loaded
     //   mesh->model = scenes.loadModel("assets/models/Cube/Cube.gltf", "assets/objects/car.gobj");
-    const IModel* loadModel(const std::string& file, const std::string& user);
+    const IModel* loadModel(const std::string& file, const std::string& user = "");
 
     // ----- inside, only the functions above need these
 
