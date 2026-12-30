@@ -17,6 +17,7 @@
 // only named here, engine.cpp includes them. So a script can include this file without OpenGL or GLFW
 class IRenderer;
 class IShader;
+struct GamePanel;
 
 //the original engine feature different engine modes depending of release or development
 
@@ -113,6 +114,7 @@ private:
     SceneFiles m_scenes{m_files};   // loaded objects, scenes and models
     World m_world;                  // after the scenes: its components point to their models
     Editor m_editor;
+    GamePanel* m_gamePanel = nullptr;   // the editor owns it. Closed, the picture goes straight on the window
 
 // ------------- factory creator functions
 

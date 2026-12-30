@@ -99,11 +99,12 @@ void Editor::draw() {
 
     // ----------------- panels
 
-    // lets panels stick to the sides. The middle stays empty, so the game shows through
-    ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
+    // lets panels stick to the sides. Without a panel in the middle, the window shows through there
+    const ImGuiID dockspace = ImGui::DockSpaceOverViewport(0, nullptr, ImGuiDockNodeFlags_PassthruCentralNode);
 
     for (const auto& panel : panels) {
         if (!panel->open) continue;
+        if (panel->startsInMiddle) ImGui::SetNextWindowDockID(dockspace, ImGuiCond_FirstUseEver);
         if (ImGui::Begin(panel->name(), &panel->open)) panel->draw();
         ImGui::End();   // always, also when Begin says it's folded
     }

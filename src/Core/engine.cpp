@@ -22,6 +22,7 @@
 #include "Components/CameraComponent.h"
 
 //editor
+#include "Editor/Panels/GamePanel.h"
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
@@ -57,8 +58,10 @@ void Engine::init() {
     // editor: ImGui needs both the window and the renderer
     ImGui::CreateContext();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
+    ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;   // dragging on the game's picture must not move its panel
     m_window->initUI();
     m_renderer->initUI();
+    m_gamePanel = m_editor.addPanel<GamePanel>();
     m_editor.addPanel<StatsPanel>();
     m_editor.addPanel<SceneTreePanel>();
     m_editor.addPanel<InspectorPanel>();
@@ -140,9 +143,7 @@ void Engine::frame() {
             object->draw(glm::mat4(1.0f), *m_shader);
     }
 
-    m_renderer->finishWindow();  // copy the finished picture onto the window
-
-    // canvas goes last, straight onto the window. A box looks through the camera
+    // canvas goes last, on top of the scene. A box looks through the camera
     // in its own scene. Without one it gets a default camera, a few steps back and slightly above
     // for now only the 3D content of top-level boxes: 2D objects need a 2D shader
     for (const auto& object : m_world.active().canvasObjects) {
@@ -174,6 +175,8 @@ void Engine::frame() {
                 child->draw(glm::mat4(1.0f), *m_shader);
         }
     }
+
+    m_renderer->finishWindow(!m_gamePanel->open);
 
     // the editor goes over everything
     m_renderer->beginUI();

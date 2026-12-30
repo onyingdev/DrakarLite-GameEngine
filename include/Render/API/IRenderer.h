@@ -1,6 +1,7 @@
 // renderer interface, agnostic backend. Makes use of factory pattern
 #pragma once
 
+#include <cstdint>
 #include <glm/glm.hpp>
 #include "Render/API/RendererCreateInfo.h"
 
@@ -38,11 +39,15 @@ class IRenderer {
         //
         // flush scene
         //
-        virtual void finishWindow() {}
-
-        /// Call after finishWindow. Everything drawn next goes into this box on the window, on top of the picture.
-        /// position = top-left corner, 0..1 of the picture (black bars not included). size = window pixels.
+        /// Call after the scene and before finishWindow. Everything drawn next goes into this box, on top of the scene.
+        /// position = top-left corner, 0..1 of the picture. size = pixels of the picture, so it scales along with it.
         virtual void beginCanvasBox(const glm::vec2& position, const glm::vec2& size) = 0;
+
+        /// The picture is ready. Clears the window for the editor, and puts the picture on it if no panel shows it.
+        virtual void finishWindow(bool showPicture) = 0;
+
+        /// The finished picture, for ImGui::Image. In OpenGL its number, another API can give a pointer.
+        virtual std::uint64_t pictureTexture() const = 0;
 
         // the renderer's half of ImGui: drawing it. The window has the other half
         virtual void initUI() = 0;

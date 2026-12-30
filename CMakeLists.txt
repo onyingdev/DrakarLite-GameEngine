@@ -39,6 +39,7 @@ add_library(DrakarEngine SHARED
     src/Core/Services/GLFWKeyboard.cpp
     src/Core/Services/GLFWMouse.cpp
     src/Editor/Editor.cpp
+    src/Editor/Panels/GamePanel.cpp
     src/Editor/Panels/InspectorPanel.cpp
     src/Editor/Panels/SceneTreePanel.cpp
     src/Editor/Panels/StatsPanel.cpp
