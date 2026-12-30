@@ -13,5 +13,6 @@ struct Fields {
     virtual void add(const std::string& name, int& value) = 0;
     virtual void add(const std::string& name, bool& value) = 0;
     virtual void add(const std::string& name, std::string& value) = 0;
+    virtual void add(const std::string& name, glm::vec2& value) = 0;
     virtual void add(const std::string& name, glm::vec3& value) = 0;
 };

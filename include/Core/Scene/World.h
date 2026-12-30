@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include "Components/HurtBoxComponent.h"
 #include "Core/Scene/Scene.h"
 
 // one per running game. The root is a normal scene, it's the root only because the world points to it
@@ -24,6 +25,7 @@ struct World {
     void update(float dt) {
         if (tools) tools->update(dt);   // first, so it can start or stop the game safely
         if (live)  live->update(paused ? 0.0f : dt);
+        if (live && !paused) updateHurtBoxes(*live);   // last, when everything has moved
     }
 
     // what to draw right now

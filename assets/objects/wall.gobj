@@ -1,0 +1,5 @@
+# a solid box. The cube model is 2 wide, so an object's scale is half its size
+name: wall
+components:
+  - Mesh: { model: assets/models/Cube/Cube.gltf }
+  - Collider: { shape: obb, halfExtents: [1, 1, 1] }

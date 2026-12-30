@@ -1,15 +1,18 @@
 // where new features are tried out before they move into the engine
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
-#include <functional>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <memory>
-#include <numeric>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <omp.h>
 
@@ -24,10 +27,13 @@
 #include <ryml_std.hpp>   // std::string for ryml
 
 #include "Components/CameraComponent.h"
+#include "Components/ColliderComponent.h"
 #include "Components/HealthComponent.h"
+#include "Components/HurtBoxComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SpinComponent.h"
 #include "Core/engine.h"
+#include "Core/Collision.h"
 #include "Core/FileManager.h"
 #include "Core/Scene/ComponentTypes.h"
 #include "Core/Scene/EntityObjects.h"
@@ -505,405 +511,395 @@ void testEntities() {
     std::cout << "----\n";
 }
 
-// ---------------- physics
-// only boxes that never turn, see docs/physics-proposal.md. No removeBody yet: a BodyId is a place in the list
+// ---------------- collisions
 
-using BodyId = std::size_t;
+// world must not be playing. It's empty again afterwards
+void testCollisions(World& world) {
+    std::cout << "---- collisions\n";
+    auto nearly = [](glm::vec3 a, glm::vec3 b) { return glm::length(a - b) < 0.01f; };
 
-// a box that never turns
-struct AABB {
-    glm::vec3 halfSize{0.5f};
-};
-
-struct Body {
-    AABB shape{};
-    glm::vec3 position{0.0f};       // the center of the box
-    glm::vec3 velocity{0.0f};
-    float mass = 1.0f;              // 0 = static, nothing moves it
-    float staticFriction = 0.6f;    // how hard it is to start sliding
-    float dynamicFriction = 0.4f;   // how much it slows down while sliding
-    float bounce = 0.0f;            // 0 = none, 1 = keeps all its speed
-    bool canSleep = true;
-
-    // the world fills these in
-    bool asleep = false;
-    float stillTime = 0.0f;         // seconds without motion
-    BodyId island = 0;              // bodies that fell asleep together have the same one
-
-    bool isStatic() const { return mass <= 0.0f; }
-    bool awake() const { return !isStatic() && !asleep; }
-    float inverseMass() const { return isStatic() ? 0.0f : 1.0f / mass; }
-};
-
-struct WorldSettings {
-    // empty = no gravity
-    std::function<glm::vec3(glm::vec3 position)> gravity = [](glm::vec3) { return glm::vec3(0.0f, -9.81f, 0.0f); };
-    int solverRounds = 8;           // more = steadier stacks, but slower
-    float minBounceSpeed = 0.5f;    // slower hits don't bounce
-    float sleepSpeed = 0.1f;        // slower than this is not in motion
-    float sleepDelay = 0.5f;        // seconds
-};
-
-// two boxes that touch. They can't turn, so one contact per pair is enough
-struct Contact {
-    BodyId a = 0, b = 0;
-    glm::vec3 normal{0.0f};            // from a to b
-    float bounceSpeed = 0.0f;          // how fast they should move apart
-    float normalImpulse = 0.0f;        // total of all rounds
-    glm::vec3 frictionImpulse{0.0f};   // same
-};
-
-struct Collision {
-    // how far two boxes are inside each other on each axis, below 0 = a gap
-    static glm::vec3 overlap(const Body& a, const Body& b) {
-        return a.shape.halfSize + b.shape.halfSize - glm::abs(b.position - a.position);
-    }
-
-    static bool touching(const Body& a, const Body& b) {
-        return glm::all(glm::greaterThan(overlap(a, b), glm::vec3(0.0f)));
-    }
-
-    // the axis with the smallest overlap is the shortest way out
-    static glm::vec3 normal(const Body& a, const Body& b) {
-        const glm::vec3 depth = overlap(a, b);
-        int axis = 0;
-        if (depth.y < depth[axis]) axis = 1;
-        if (depth.z < depth[axis]) axis = 2;
-
-        glm::vec3 n{0.0f};
-        n[axis] = b.position[axis] < a.position[axis] ? -1.0f : 1.0f;
-        return n;
-    }
-
-    // every pair for now, the Grid replaces this loop later
-    static std::vector<Contact> find(const std::vector<Body>& bodies) {
-        std::vector<Contact> contacts;
-        for (BodyId a = 0; a < bodies.size(); a++)
-            for (BodyId b = a + 1; b < bodies.size(); b++) {
-                if (!bodies[a].awake() && !bodies[b].awake()) continue;
-                if (!touching(bodies[a], bodies[b])) continue;
-                Contact c;
-                c.a = a;
-                c.b = b;
-                c.normal = normal(bodies[a], bodies[b]);
-                contacts.push_back(c);
-            }
-        return contacts;
-    }
-};
-
-struct Integrator {
-    static void moveSpeeds(std::vector<Body>& bodies, const WorldSettings& settings, float dt) {
-        if (!settings.gravity) return;
-        for (Body& b : bodies)
-            if (b.awake()) b.velocity += settings.gravity(b.position) * dt;
-    }
-
-    // after the solver, with the new speeds
-    static void movePlaces(std::vector<Body>& bodies, float dt) {
-        for (Body& b : bodies)
-            if (b.awake()) b.position += b.velocity * dt;
-    }
-};
-
-struct Solver {
-    // before gravity, or resting boxes would bounce on the speed it adds
-    static void prepareBounce(std::vector<Body>& bodies, std::vector<Contact>& contacts, float minSpeed) {
-        for (Contact& c : contacts) {
-            const Body& a = bodies[c.a];
-            const Body& b = bodies[c.b];
-            const float closing = -glm::dot(b.velocity - a.velocity, c.normal);
-            if (closing > minSpeed) c.bounceSpeed = closing * std::max(a.bounce, b.bounce);
-        }
-    }
-
-    static void solveSpeeds(std::vector<Body>& bodies, std::vector<Contact>& contacts, int rounds) {
-        for (int i = 0; i < rounds; i++)
-            for (Contact& c : contacts) {
-                solveNormal(bodies[c.a], bodies[c.b], c);
-                solveFriction(bodies[c.a], bodies[c.b], c);
-            }
-    }
-
-    // moves them apart without adding speed. A tiny overlap stays, so resting boxes keep touching
-    static void solveOverlap(std::vector<Body>& bodies, const std::vector<Contact>& contacts) {
-        for (const Contact& c : contacts) {
-            Body& a = bodies[c.a];
-            Body& b = bodies[c.b];
-            // the boxes just moved, so the depth is measured again
-            const float depth = glm::dot(a.shape.halfSize + b.shape.halfSize, glm::abs(c.normal))
-                              - glm::dot(b.position - a.position, c.normal);
-            const float fix = std::max(depth - 0.005f, 0.0f) * 0.4f / (a.inverseMass() + b.inverseMass());
-            a.position -= c.normal * fix * a.inverseMass();
-            b.position += c.normal * fix * b.inverseMass();
-        }
-    }
-
-private:
-    // stops them from moving into each other
-    static void solveNormal(Body& a, Body& b, Contact& c) {
-        const float speed = glm::dot(b.velocity - a.velocity, c.normal);   // negative = getting closer
-        const float before = c.normalImpulse;
-        // the total may shrink in a later round, but never pull
-        c.normalImpulse = std::max(0.0f, before + (c.bounceSpeed - speed) / (a.inverseMass() + b.inverseMass()));
-        push(a, b, c.normal * (c.normalImpulse - before));
-    }
-
-    // holds them in place, or slows the slide when that takes too much
-    static void solveFriction(Body& a, Body& b, Contact& c) {
-        const glm::vec3 relative = b.velocity - a.velocity;
-        const glm::vec3 slide = relative - c.normal * glm::dot(relative, c.normal);
-        const glm::vec3 before = c.frictionImpulse;
-        c.frictionImpulse -= slide / (a.inverseMass() + b.inverseMass());
-
-        const float holds  = glm::sqrt(a.staticFriction * b.staticFriction) * c.normalImpulse;
-        const float slides = glm::sqrt(a.dynamicFriction * b.dynamicFriction) * c.normalImpulse;
-        const float length = glm::length(c.frictionImpulse);
-        if (length > holds) c.frictionImpulse *= std::min(slides, holds) / length;
-        push(a, b, c.frictionImpulse - before);
-    }
-
-    static void push(Body& a, Body& b, glm::vec3 impulse) {
-        a.velocity -= impulse * a.inverseMass();
-        b.velocity += impulse * b.inverseMass();
-    }
-};
-
-struct SleepManager {
-    // wakes the body and everything that fell asleep with it
-    static void wake(std::vector<Body>& bodies, BodyId id) {
-        bodies[id].stillTime = 0.0f;
-        if (!bodies[id].asleep) return;
-        const BodyId island = bodies[id].island;
-        for (Body& b : bodies)
-            if (b.asleep && b.island == island) {
-                b.asleep = false;
-                b.stillTime = 0.0f;
-            }
-    }
-
-    // a contact always has an awake body, so the sleeping one in it has to wake. True when there was one
-    static bool wakeTouched(std::vector<Body>& bodies, const std::vector<Contact>& contacts) {
-        bool woke = false;
-        for (const Contact& c : contacts)
-            for (BodyId id : {c.a, c.b})
-                if (bodies[id].asleep) {
-                    wake(bodies, id);
-                    woke = true;
-                }
-        return woke;
-    }
-
-    // puts islands to sleep when none of their bodies was in motion for sleepDelay
-    static void update(std::vector<Body>& bodies, const std::vector<Contact>& contacts, const WorldSettings& settings, float dt) {
-        // every body starts as its own island, contacts join them. The floor doesn't, or everything on it would be one
-        std::vector<BodyId> parent(bodies.size());
-        std::iota(parent.begin(), parent.end(), BodyId{0});
-        auto islandOf = [&](BodyId id) {
-            while (parent[id] != id) id = parent[id] = parent[parent[id]];
-            return id;
-        };
-        for (const Contact& c : contacts)
-            if (!bodies[c.a].isStatic() && !bodies[c.b].isStatic()) parent[islandOf(c.a)] = islandOf(c.b);
-
-        // one body in motion keeps its whole island awake
-        std::vector<char> still(bodies.size(), true);
-        for (BodyId id = 0; id < bodies.size(); id++) {
-            Body& b = bodies[id];
-            if (!b.awake()) continue;
-            b.stillTime = glm::length(b.velocity) < settings.sleepSpeed ? b.stillTime + dt : 0.0f;
-            if (!b.canSleep || b.stillTime < settings.sleepDelay) still[islandOf(id)] = false;
-        }
-
-        for (BodyId id = 0; id < bodies.size(); id++) {
-            Body& b = bodies[id];
-            if (!b.awake() || !still[islandOf(id)]) continue;
-            b.asleep = true;
-            b.island = islandOf(id);
-            b.velocity = glm::vec3(0.0f);
-        }
-    }
-};
-
-struct PhysicsWorld {
-    BodyId addBody(const Body& body) {
-        m_bodies.push_back(body);
-        return m_bodies.size() - 1;
-    }
-
-    // read only: changes go through the functions below, so sleeping bodies notice them
-    const Body& body(BodyId id) const { return m_bodies[id]; }
-    std::size_t count() const { return m_bodies.size(); }
-    const WorldSettings& settings() const { return m_settings; }
-
-    void setSettings(const WorldSettings& settings) {
-        m_settings = settings;
-        for (BodyId id = 0; id < m_bodies.size(); id++) SleepManager::wake(m_bodies, id);
-    }
-
-    void setPosition(BodyId id, glm::vec3 position) {
-        wakeAround(id);   // what stood on it may fall now
-        m_bodies[id].position = position;
-        wakeAround(id);
-    }
-
-    void setVelocity(BodyId id, glm::vec3 velocity) {
-        SleepManager::wake(m_bodies, id);
-        m_bodies[id].velocity = velocity;
-    }
-
-    void addImpulse(BodyId id, glm::vec3 impulse) {
-        SleepManager::wake(m_bodies, id);
-        m_bodies[id].velocity += impulse * m_bodies[id].inverseMass();
-    }
-
-    // always call with the same dt, like 1/60
-    void step(float dt) {
-        std::vector<Contact> contacts = Collision::find(m_bodies);
-        while (SleepManager::wakeTouched(m_bodies, contacts))
-            contacts = Collision::find(m_bodies);   // the woken ones have contacts of their own
-
-        Solver::prepareBounce(m_bodies, contacts, m_settings.minBounceSpeed);
-        Integrator::moveSpeeds(m_bodies, m_settings, dt);
-        Solver::solveSpeeds(m_bodies, contacts, m_settings.solverRounds);
-        Integrator::movePlaces(m_bodies, dt);
-        Solver::solveOverlap(m_bodies, contacts);
-        SleepManager::update(m_bodies, contacts, m_settings, dt);
-    }
-
-private:
-    WorldSettings m_settings;
-    std::vector<Body> m_bodies;
-
-    void wakeAround(BodyId id) {
-        SleepManager::wake(m_bodies, id);
-        for (BodyId other = 0; other < m_bodies.size(); other++)
-            if (other != id && Collision::touching(m_bodies[id], m_bodies[other])) SleepManager::wake(m_bodies, other);
-    }
-};
-
-void testPhysics() {
-    std::cout << "---- physics\n";
-    const float dt = 1.0f / 60.0f;
-    const Body floor{ .shape = { glm::vec3(50.0f, 0.5f, 50.0f) }, .position = glm::vec3(0.0f, -0.5f, 0.0f), .mass = 0.0f };
-    auto run  = [&](PhysicsWorld& world, float seconds) { for (float t = 0.0f; t < seconds; t += dt) world.step(dt); };
-    auto near = [](float value, float wanted, float room) { return std::abs(value - wanted) < room; };
-
-    // two stacks on one floor
-    PhysicsWorld world;
-    world.addBody(floor);
-    std::vector<BodyId> left, right;
-    for (int i = 0; i < 4; i++) left.push_back(world.addBody({ .position = glm::vec3(0.0f, 0.6f + 1.1f * i, 0.0f) }));
-    for (int i = 0; i < 3; i++) right.push_back(world.addBody({ .position = glm::vec3(10.0f, 0.6f + 1.1f * i, 0.0f) }));
-    auto asleep = [&](const std::vector<BodyId>& stack) {
-        return std::all_of(stack.begin(), stack.end(), [&](BodyId id) { return world.body(id).asleep; });
+    // how far a has to move to get out of b
+    auto out = [](const ColliderShape& a, glm::vec3 at, const ColliderShape& b, const ShapePose& there) {
+        const Contact contact = a.collide(b, { .position = at }, there);
+        return -contact.normal * contact.penetration;
     };
 
-    run(world, 5.0f);
-    check("a dropped stack stands", near(world.body(left[3]).position.y, 3.5f, 0.1f));   // the boxes stay a tiny bit inside each other
-    check("both stacks fall asleep", asleep(left) && asleep(right));
-    check("the floor doesn't link them", world.body(left[0]).island != world.body(right[0]).island);
-    const glm::vec3 before = world.body(left[3]).position;
-    run(world, 5.0f);
-    check("asleep = it stays exactly in place", world.body(left[3]).position == before);
+    // ----- shapes. b is in the middle of the world, unless it says something else
+    const BoxShape box;         // 1 wide
+    const SphereShape ball;     // also 1 wide
+    check("box out of box, the shortest way", nearly(out(box, glm::vec3(0.2f, 0.9f, 0.0f), box, {}), glm::vec3(0.0f, 0.1f, 0.0f)));
+    check("sphere out of box", nearly(out(ball, glm::vec3(0.8f, 0.0f, 0.0f), box, {}), glm::vec3(0.2f, 0.0f, 0.0f)));
+    check("box out of sphere", nearly(out(box, glm::vec3(0.8f, 0.0f, 0.0f), ball, {}), glm::vec3(0.2f, 0.0f, 0.0f)));
+    check("a sphere deep inside a box gets out", nearly(out(ball, glm::vec3(0.4f, 0.0f, 0.0f), box, {}), glm::vec3(0.6f, 0.0f, 0.0f)));
+    check("sphere out of sphere", nearly(out(ball, glm::vec3(0.8f, 0.0f, 0.0f), ball, {}), glm::vec3(0.2f, 0.0f, 0.0f)));
+    check("a sphere passes a box's corner", !ball.collide(box, { .position = glm::vec3(0.9f, 0.9f, 0.0f) }, {}).hit);
+    check("nothing touches = no contact", !box.collide(box, { .position = glm::vec3(3.0f, 0.0f, 0.0f) }, {}).hit);
 
-    world.addBody({ .position = glm::vec3(-5.0f, 1.5f, 0.0f), .velocity = glm::vec3(12.0f, 0.0f, 0.0f) });
-    bool woke = false;
-    for (int i = 0; i < 60; i++) {
-        world.step(dt);
-        if (!world.body(left[0]).asleep && !world.body(left[3]).asleep) woke = true;
+    // ----- turned boxes. At 45 degrees a box 1 wide reaches 0.707 to its corners
+    const OBBShape turning;
+    Transform3D turn;
+    turn.rotation.y = 45.0f;
+    const ShapePose turned{ .axes = glm::mat3_cast(turn.orientation()) };
+    check("box out of a turned box's corner", nearly(out(box, glm::vec3(1.1f, 0.0f, 0.0f), turning, turned), glm::vec3(0.107f, 0.0f, 0.0f)));
+    const Contact corner = turning.collide(box, turned, { .position = glm::vec3(1.1f, 0.0f, 0.0f) });
+    check("the turned box looks the other way", nearly(corner.normal * corner.penetration, glm::vec3(0.107f, 0.0f, 0.0f)));
+    check("two boxes turned the same way", !turning.collide(turning, { .position = glm::vec3(0.8f, 0.0f, 0.8f), .axes = turned.axes }, turned).hit);
+    check("a box that never turns ignores it", !box.collide(box, { .position = glm::vec3(1.1f, 0.0f, 0.0f) }, turned).hit);
+    check("sphere out of a turned box's side", nearly(out(ball, glm::vec3(0.6f, 0.0f, 0.6f), turning, turned), glm::vec3(0.107f, 0.0f, 0.107f)));
+
+    // ----- planes
+    PlaneShape ground;
+    check("one sided: passes from behind", !box.collide(ground, { .position = glm::vec3(0.0f, -0.2f, 0.0f) }, {}).hit);
+    check("one sided: stopped at the front", nearly(out(box, glm::vec3(0.0f, 0.2f, 0.0f), ground, {}), glm::vec3(0.0f, 0.3f, 0.0f)));
+    ground.oneSided = false;
+    check("infinite plane: back up from below", nearly(out(box, glm::vec3(100.0f, -2.0f, 0.0f), ground, {}), glm::vec3(0.0f, 2.5f, 0.0f)));
+    PlaneShape sheet(glm::vec3(0.0f, 2.0f, 0.0f), false);
+    sheet.halfExtents = glm::vec2(5.0f, 1.0f);
+    sheet.oneSided    = false;
+    check("on a sheet", box.collide(sheet, { .position = glm::vec3(4.0f, 0.2f, 0.0f) }, {}).hit);
+    check("past its edges", !box.collide(sheet, { .position = glm::vec3(6.0f, 0.2f, 0.0f) }, {}).hit && !box.collide(sheet, { .position = glm::vec3(0.0f, 0.2f, 2.0f) }, {}).hit);
+    check("two sided: out on its own side", nearly(out(box, glm::vec3(0.0f, -0.2f, 0.0f), sheet, {}), glm::vec3(0.0f, -0.3f, 0.0f)));
+    check("a box against a slanted plane, out of its corner", nearly(out(turning, glm::vec3(0.0f), PlaneShape(glm::vec3(1.0f, 0.0f, 1.0f)), {}), glm::vec3(0.5f, 0.0f, 0.5f)));
+
+    // ----- every copy has a shape of its own
+    auto original = makeComponent<ColliderComponent>();
+    original->shape = std::make_unique<SphereShape>(2.0f);
+    auto copied = original->copy(*original);
+    static_cast<SphereShape&>(*original->shape).radius = 3.0f;
+    const auto* copiedBall = dynamic_cast<const SphereShape*>(static_cast<const ColliderComponent&>(*copied).shape.get());
+    check("a copied collider keeps its shape", copiedBall && copiedBall->radius == 2.0f);
+
+    // ----- the component, in a small level: ground, a wall inside a moved parent, and a ramp up towards -X
+    auto level = std::make_shared<Scene>();
+    auto add = [](std::vector<std::unique_ptr<GameObject>>& objects, const std::string& name, const ColliderShape& shape, glm::vec3 position) {
+        auto object = std::make_unique<GameObject>();
+        object->name = name;
+        object->transform.position = position;
+        object->addComponent<ColliderComponent>()->shape = shape.copy();
+        objects.push_back(std::move(object));
+        return objects.back().get();
+    };
+    add(level->gameObjects, "ground", ground, glm::vec3(0.0f));
+
+    auto house = std::make_unique<GameObject>();
+    house->transform.position = glm::vec3(1.0f, 0.0f, 0.0f);
+    add(house->children, "wall", box, glm::vec3(2.0f, 1.0f, 0.0f))->transform.scale = glm::vec3(0.2f, 2.0f, 100.0f);   // from x 2.9 to 3.1
+    level->gameObjects.push_back(std::move(house));
+
+    PlaneShape rampShape(glm::vec3(0.0f, 1.0f, 0.0f), false);
+    rampShape.halfExtents = glm::vec2(10.0f);
+    GameObject* ramp = add(level->gameObjects, "ramp", rampShape, glm::vec3(-20.0f, 2.0f, 0.0f));
+    ramp->transform.rotation.z = -26.57f;
+
+    add(level->gameObjects, "sphere", ball, glm::vec3(0.0f, 3.0f, 0.0f));
+    add(level->gameObjects, "box", box, glm::vec3(0.0f, 3.0f, 0.0f));
+
+    for (const std::string shape : { "sphere", "box" }) {
+        world.root = level;
+        world.play();   // fresh copies, so both start at the same place
+        const std::string other = shape == "sphere" ? "box" : "sphere";
+        world.live->find(other)->transform.position = glm::vec3(0.0f, 50.0f, 0.0f);   // out of the way
+
+        GameObject* walker = world.live->find(shape);
+        auto* collider = walker->getComponent<ColliderComponent>();
+        glm::vec3& position = walker->transform.position;
+        float fall = 0.0f;
+        auto walk = [&](glm::vec3 speed, int frames) {
+            for (int i = 0; i < frames; i++) {
+                fall -= 9.81f / 60.0f;
+                collider->move((speed + glm::vec3(0.0f, fall, 0.0f)) / 60.0f);
+                if (collider->onGround) fall = 0.0f;
+            }
+        };
+
+        walk(glm::vec3(0.0f), 120);
+        check(shape + " lands on the ground", collider->onGround && nearly(position, glm::vec3(0.0f, 0.5f, 0.0f)));
+        walk(glm::vec3(3.0f, 0.0f, 3.0f), 120);
+        check(shape + " stops at a wall and slides along it", std::abs(position.x - 2.4f) < 0.01f && position.z > 5.0f);
+        collider->move(glm::vec3(20.0f, 0.0f, 0.0f));
+        check(shape + " can't jump through it, however fast", std::abs(position.x - 2.4f) < 0.01f);
+        collider->move(glm::vec3(0.0f, 0.1f, 0.0f));
+        check(shape + " leaves the ground", !collider->onGround && position.y > 0.55f);
+
+        position = glm::vec3(-20.0f, 4.0f, 0.0f);
+        fall = 0.0f;
+        walk(glm::vec3(0.0f), 120);
+        const glm::vec3 before = position;
+        walk(glm::vec3(0.0f), 120);
+        check(shape + " stands still on a ramp", collider->onGround && nearly(position, before));
+        walk(glm::vec3(-3.0f, 0.0f, 0.0f), 120);
+        check(shape + " walks up a ramp", position.y > before.y + 2.5f);
+        world.stop();
     }
-    check("a hit wakes the whole stack", woke);
-    check("the other stack sleeps on", asleep(right));
-
-    world.setPosition(right[0], glm::vec3(20.0f, 0.5f, 0.0f));
-    run(world, 5.0f);
-    check("without the bottom box the others fall", near(world.body(right[1]).position.y, 0.5f, 0.05f)
-                                                    && near(world.body(right[2]).position.y, 1.5f, 0.05f));
-
-    world.addImpulse(right[2], glm::vec3(0.0f, 6.0f, 0.0f));
-    bool sleptInAir = false;
-    for (int i = 0; i < 60; i++) {
-        world.step(dt);
-        if (world.body(right[2]).asleep) sleptInAir = true;
-    }
-    check("a box thrown up doesn't sleep in the air", !sleptInAir);
-
-    // speed^2 / (2 * friction * gravity)
-    PhysicsWorld slide;
-    slide.addBody(floor);
-    const BodyId slider = slide.addBody({ .position = glm::vec3(0.0f, 0.495f, 0.0f), .velocity = glm::vec3(5.0f, 0.0f, 0.0f) });
-    run(slide, 5.0f);
-    check("friction stops a slide where it should", near(slide.body(slider).position.x, 3.19f, 0.1f));
-
-    // gravity that pulls sideways too is the same as a slope
-    for (const float slope : { 0.55f, 0.65f }) {
-        WorldSettings settings;
-        settings.gravity = [slope](glm::vec3) { return glm::vec3(9.81f * slope, -9.81f, 0.0f); };
-        PhysicsWorld tilted;
-        tilted.setSettings(settings);
-        tilted.addBody(floor);
-        const BodyId box = tilted.addBody({ .position = glm::vec3(0.0f, 0.495f, 0.0f) });
-        run(tilted, 2.0f);
-        if (slope < 0.6f) check("static friction holds on a gentle slope", near(tilted.body(box).position.x, 0.0f, 0.01f));
-        else              check("on a steeper one it slides", tilted.body(box).position.x > 1.0f);
-    }
-
-    // half the speed back = a quarter of the height
-    PhysicsWorld bouncy;
-    bouncy.addBody(floor);
-    const BodyId ball = bouncy.addBody({ .position = glm::vec3(0.0f, 5.5f, 0.0f), .bounce = 0.5f });
-    float highest = 0.0f;
-    bool hit = false;
-    for (int i = 0; i < 150; i++) {
-        bouncy.step(dt);
-        if (bouncy.body(ball).velocity.y > 1.0f) hit = true;
-        if (hit) highest = std::max(highest, bouncy.body(ball).position.y - 0.5f);
-    }
-    check("bounce", near(highest, 1.25f, 0.1f));
-
-    WorldSettings space;
-    space.gravity = nullptr;
-    PhysicsWorld empty;
-    empty.setSettings(space);
-    const BodyId drifting = empty.addBody({ .velocity = glm::vec3(1.0f, 0.0f, 0.0f) });
-    run(empty, 1.0f);
-    check("no gravity = it keeps its speed", empty.body(drifting).velocity == glm::vec3(1.0f, 0.0f, 0.0f));
+    world.root.reset();
     std::cout << "----\n";
 }
 
-// a stack to throw boxes at, right of the cars. Not part of the scene: there are no physics components yet
-struct PhysicsDemo {
-    PhysicsWorld world;
-    float timeLeft = 0.0f;   // not yet stepped
+// ---------------- hurt boxes
 
-    PhysicsDemo() { reset(); }
-
-    void reset() {
-        world = PhysicsWorld{};
-        world.addBody({ .shape = { glm::vec3(3.0f, 0.25f, 3.0f) }, .position = glm::vec3(5.0f, -1.25f, -6.0f), .mass = 0.0f });
-        for (int i = 0; i < 4; i++) world.addBody({ .position = glm::vec3(5.0f, 1.5f * i, -6.0f) });   // half a box of air between them, so they fall
-    }
-
-    void throwBox() {
-        world.addBody({ .shape = { glm::vec3(0.3f) }, .position = glm::vec3(5.0f, 1.0f, 2.0f), .velocity = glm::vec3(0.0f, 2.0f, -14.0f) });
-    }
-
-    // always steps of 1/60, however fast the frames are
-    void update(float dt) {
-        timeLeft += std::min(dt, 0.1f);   // after a long frame it runs slower instead of catching up
-        for (; timeLeft >= 1.0f / 60.0f; timeLeft -= 1.0f / 60.0f) world.step(1.0f / 60.0f);
-    }
-
-    // the cube model is 2 wide, so its scale is the half size
-    void draw(const IModel& cube, IShader& shader) const {
-        for (BodyId id = 0; id < world.count(); id++) {
-            const Body& body = world.body(id);
-            shader.setMat4("model", glm::scale(glm::translate(glm::mat4(1.0f), body.position), body.shape.halfSize));
-            cube.Draw();
-        }
-    }
+// counts what it's told
+struct TriggerCounter : Component {
+    int entered = 0, stayed = 0, left = 0;
+    void onTriggerEnter(HurtBoxComponent&) override { entered++; }
+    void onTriggerStay(HurtBoxComponent&) override  { stayed++; }
+    void onTriggerExit(HurtBoxComponent&) override  { left++; }
 };
+
+void testHurtBoxes() {
+    std::cout << "---- hurt boxes\n";
+    Scene level;
+    auto add = [&](glm::vec3 position) {
+        auto object = std::make_unique<GameObject>();
+        object->transform.position = position;
+        object->addComponent<HurtBoxComponent>();
+        object->addComponent<TriggerCounter>();
+        level.gameObjects.push_back(std::move(object));
+        return level.gameObjects.back().get();
+    };
+    GameObject* player = add(glm::vec3(5.0f, 0.0f, 0.0f));
+    GameObject* coin   = add(glm::vec3(0.0f));
+    auto* playerBox = player->getComponent<HurtBoxComponent>();
+    auto* coinBox   = coin->getComponent<HurtBoxComponent>();
+    auto* told      = player->getComponent<TriggerCounter>();
+    auto* coinTold  = coin->getComponent<TriggerCounter>();
+
+    updateHurtBoxes(level);
+    check("far away = nothing", told->entered == 0 && playerBox->touching.empty());
+    player->transform.position.x = 0.8f;
+    updateHurtBoxes(level);
+    check("both are told when they touch", told->entered == 1 && coinTold->entered == 1 && told->stayed == 0);
+    updateHurtBoxes(level);
+    updateHurtBoxes(level);
+    check("then they stay", told->entered == 1 && told->stayed == 2 && playerBox->touching.size() == 1);
+    player->transform.position.x = 5.0f;
+    updateHurtBoxes(level);
+    updateHurtBoxes(level);
+    check("leaving is told once", told->left == 1 && coinTold->left == 1 && playerBox->touching.empty());
+
+    player->transform.position.x = 0.0f;
+    coinBox->layer = 2;
+    playerBox->mask = 1;   // doesn't look for 2
+    updateHurtBoxes(level);
+    check("the mask leaves it out", told->entered == 1 && coinTold->entered == 1);
+    playerBox->mask = 1 + 2;
+    updateHurtBoxes(level);
+    check("the mask lets it in", told->entered == 2 && coinTold->entered == 2);
+
+    level.gameObjects.pop_back();   // the coin
+    check("a deleted one is forgotten", playerBox->touching.empty());
+    updateHurtBoxes(level);
+    check("and doesn't count as leaving", told->left == 1);
+    std::cout << "----\n";
+}
+
+// ---------------- collision speed
+
+// from the original engine (v0), only to compare with
+namespace v0 {
+    struct SatResult {
+        bool      hit         = false;
+        glm::vec3 normal{0.0f};        // A -> B (MTV direction)
+        float     penetration = 0.0f;
+        int       type        = 0;     // 0 = A face, 1 = B face, 2 = edge-edge
+        int       aIndex      = -1;    // A face/edge axis (0..2), or -1
+        int       bIndex      = -1;    // B face/edge axis (0..2), or -1
+    };
+
+    static SatResult satBoxesEx(const glm::vec3& ca, const glm::vec3 ax[3], const glm::vec3& ha,
+                                const glm::vec3& cb, const glm::vec3 bx[3], const glm::vec3& hb) {
+        const glm::vec3 t = cb - ca;            // A center -> B center
+        SatResult r;
+        bool separated = false;
+
+        // Penetration along (possibly unnormalized) axis L. Returns false on a degenerate axis or
+        // on a separating axis (sets `separated`). Writes the oriented (A->B) unit axis + depth.
+        auto axisPen = [&](glm::vec3 L, glm::vec3& outAxis, float& outPen) -> bool {
+            const float len = glm::length(L);
+            if (len < 1e-6f) return false;      // degenerate (parallel edges) — covered by face axes
+            L /= len;
+            const float ra = ha.x*std::abs(glm::dot(ax[0],L)) + ha.y*std::abs(glm::dot(ax[1],L)) + ha.z*std::abs(glm::dot(ax[2],L));
+            const float rb = hb.x*std::abs(glm::dot(bx[0],L)) + hb.y*std::abs(glm::dot(bx[1],L)) + hb.z*std::abs(glm::dot(bx[2],L));
+            const float pen = (ra + rb) - std::abs(glm::dot(t, L));
+            if (pen < 0.0f) { separated = true; return false; }
+            outAxis = (glm::dot(t, L) < 0.0f) ? -L : L;
+            outPen  = pen;
+            return true;
+        };
+
+        // Faces first.
+        float faceMin = std::numeric_limits<float>::max();
+        glm::vec3 faceAxis(0.0f); int faceType = 0, faceA = -1, faceB = -1;
+        for (int i = 0; i < 3 && !separated; ++i) { glm::vec3 L; float p; if (axisPen(ax[i], L, p) && p < faceMin) { faceMin = p; faceAxis = L; faceType = 0; faceA = i; faceB = -1; } }
+        for (int i = 0; i < 3 && !separated; ++i) { glm::vec3 L; float p; if (axisPen(bx[i], L, p) && p < faceMin) { faceMin = p; faceAxis = L; faceType = 1; faceA = -1; faceB = i; } }
+        if (separated) return r;                 // hit stays false
+
+        // Then edges.
+        float edgeMin = std::numeric_limits<float>::max();
+        glm::vec3 edgeAxis(0.0f); int edgeA = -1, edgeB = -1;
+        for (int i = 0; i < 3 && !separated; ++i)
+            for (int j = 0; j < 3 && !separated; ++j) { glm::vec3 L; float p; if (axisPen(glm::cross(ax[i], bx[j]), L, p) && p < edgeMin) { edgeMin = p; edgeAxis = L; edgeA = i; edgeB = j; } }
+        if (separated) return r;
+
+        r.hit = true;
+        // Bias: edge only wins if clearly shallower than the best face (relative + absolute slack).
+        constexpr float kRelTol = 0.95f, kAbsTol = 0.005f;
+        if (edgeMin < faceMin * kRelTol - kAbsTol) {
+            r.normal = edgeAxis; r.penetration = edgeMin; r.type = 2; r.aIndex = edgeA; r.bIndex = edgeB;
+        } else {
+            r.normal = faceAxis; r.penetration = faceMin; r.type = faceType; r.aIndex = faceA; r.bIndex = faceB;
+        }
+        return r;
+    }
+
+    // its grid: every collider is written down in the squares it covers, so you only look in the squares around you
+    struct UniformGrid {
+        float cellSize = 2.0f;
+        std::unordered_map<uint64_t, std::vector<int>> cells;
+
+        static uint64_t key(int x, int y, int z) {
+            const uint64_t ux = uint64_t(uint32_t(x + (1 << 20))) & 0x1FFFFFull;
+            const uint64_t uy = uint64_t(uint32_t(y + (1 << 20))) & 0x1FFFFFull;
+            const uint64_t uz = uint64_t(uint32_t(z + (1 << 20))) & 0x1FFFFFull;
+            return ux | (uy << 21) | (uz << 42);
+        }
+        int cellCoord(float v) const { return int(std::floor(v / cellSize)); }
+
+        void insert(int idx, const glm::vec3& mn, const glm::vec3& mx) {
+            for (int x = cellCoord(mn.x); x <= cellCoord(mx.x); ++x)
+                for (int y = cellCoord(mn.y); y <= cellCoord(mx.y); ++y)
+                    for (int z = cellCoord(mn.z); z <= cellCoord(mx.z); ++z)
+                        cells[key(x, y, z)].push_back(idx);
+        }
+        void query(const glm::vec3& mn, const glm::vec3& mx, std::vector<int>& out) const {
+            for (int x = cellCoord(mn.x); x <= cellCoord(mx.x); ++x)
+                for (int y = cellCoord(mn.y); y <= cellCoord(mx.y); ++y)
+                    for (int z = cellCoord(mn.z); z <= cellCoord(mx.z); ++z) {
+                        auto it = cells.find(key(x, y, z));
+                        if (it != cells.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+                    }
+        }
+    };
+}
+
+// which version is faster? Only means something in a Release build
+void testCollisionSpeed(World& world) {
+    std::cout << "---- collision speed\n";
+#ifndef __OPTIMIZE__
+    std::cout << "  this build isn't optimised, so don't trust these numbers. Use the one in build-release\n";
+#endif
+    // the fastest of 5 tries in milliseconds: the others were only slowed down by something else on the computer
+    auto fastest = [](auto work) {
+        double best = 1000000.0;
+        for (int i = 0; i < 5; i++) {
+            const auto begin = std::chrono::steady_clock::now();
+            work();
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        }
+        return best;
+    };
+
+    std::srand(1);   // the same "random" numbers every time
+    auto random = [](float from, float to) { return from + (to - from) * (float)std::rand() / (float)RAND_MAX; };
+    struct Placed {
+        std::unique_ptr<ColliderShape> shape;
+        ShapePose pose;
+        Bounds bounds;
+    };
+    auto place = [&](std::unique_ptr<ColliderShape> shape, float room) {
+        Transform3D turn;
+        turn.rotation = glm::vec3(random(-180.0f, 180.0f), random(-180.0f, 180.0f), random(-180.0f, 180.0f));
+        Placed placed;
+        placed.shape = std::move(shape);
+        placed.pose.position = glm::vec3(random(-room, room), random(-1.0f, 1.0f), random(-room, room));
+        placed.pose.axes = glm::mat3_cast(turn.orientation());
+        placed.bounds = placed.shape->worldBounds(placed.pose);
+        return placed;
+    };
+    auto randomSize = [&] { return glm::vec3(random(0.2f, 0.8f), random(0.2f, 0.8f), random(0.2f, 0.8f)); };
+
+    // ----- 1. the maths of two turned boxes, close enough that about half of them touch
+    std::vector<Placed> boxes;
+    for (int i = 0; i < 400; i++) boxes.push_back(place(std::make_unique<OBBShape>(randomSize()), 0.8f));
+    int hitsNow = 0, hitsV0 = 0;
+    const double boxesNow = fastest([&] {
+        hitsNow = 0;
+        for (const Placed& a : boxes)
+            for (const Placed& b : boxes) hitsNow += a.shape->collide(*b.shape, a.pose, b.pose).hit;
+    });
+    const double boxesV0 = fastest([&] {
+        hitsV0 = 0;
+        for (const Placed& a : boxes)
+            for (const Placed& b : boxes)
+                hitsV0 += v0::satBoxesEx(a.pose.position, &a.pose.axes[0], static_cast<const OBBShape&>(*a.shape).halfExtents,
+                                         b.pose.position, &b.pose.axes[0], static_cast<const OBBShape&>(*b.shape).halfExtents).hit;
+    });
+    std::cout << "  160000 pairs of turned boxes, " << hitsNow << " touch\n"
+              << "      v0 " << boxesV0 << " ms, Lite " << boxesNow << " ms\n";
+    check("both find the same ones", std::abs(hitsNow - hitsV0) <= 5);   // one that only just touches may round differently
+
+    // ----- 2. finding what 100 objects touch in a level. More colliders = a bigger level, not a fuller one
+    for (int count : { 100, 1000, 5000 }) {
+        const float room = std::sqrt((float)count) * 1.5f;
+        std::vector<Placed> solids, movers;
+        for (int i = 0; i < count; i++) {
+            if (i % 3 == 0)      solids.push_back(place(std::make_unique<BoxShape>(randomSize()), room));
+            else if (i % 3 == 1) solids.push_back(place(std::make_unique<OBBShape>(randomSize()), room));
+            else                 solids.push_back(place(std::make_unique<SphereShape>(random(0.2f, 0.8f)), room));
+        }
+        for (int i = 0; i < 100; i++) movers.push_back(place(std::make_unique<SphereShape>(0.5f), room));
+
+        int hitsAll = 0, hitsBounds = 0, hitsGrid = 0;
+        const double all = fastest([&] {
+            hitsAll = 0;
+            for (const Placed& me : movers)
+                for (const Placed& solid : solids) hitsAll += me.shape->collide(*solid.shape, me.pose, solid.pose).hit;
+        });
+        const double bounds = fastest([&] {
+            hitsBounds = 0;
+            for (const Placed& me : movers)
+                for (const Placed& solid : solids)
+                    if (me.bounds.touches(solid.bounds)) hitsBounds += me.shape->collide(*solid.shape, me.pose, solid.pose).hit;
+        });
+        v0::UniformGrid grid;
+        const double fill = fastest([&] {
+            grid.cells.clear();
+            for (int i = 0; i < count; i++) grid.insert(i, solids[i].bounds.min, solids[i].bounds.max);
+        });
+        std::vector<int> nearby;
+        const double look = fastest([&] {
+            hitsGrid = 0;
+            for (const Placed& me : movers) {
+                nearby.clear();
+                grid.query(me.bounds.min, me.bounds.max, nearby);
+                std::sort(nearby.begin(), nearby.end());   // one that covers two squares is in here twice
+                nearby.erase(std::unique(nearby.begin(), nearby.end()), nearby.end());
+                for (int i : nearby) hitsGrid += me.shape->collide(*solids[i].shape, me.pose, solids[i].pose).hit;
+            }
+        });
+        std::cout << "  " << count << " colliders, 100 objects looking\n"
+                  << "      every collider " << all << " ms, bounds first " << bounds << " ms, v0's grid " << look << " ms + " << fill << " ms to fill it\n";
+        check("all three find the same", hitsAll == hitsBounds && hitsAll == hitsGrid);
+    }
+
+    // ----- 3. the real thing: one move() and one round of hurt boxes, in a level of 1000 objects
+    auto level = std::make_shared<Scene>();
+    for (int i = 0; i < 1000; i++) {
+        auto object = std::make_unique<GameObject>();
+        object->transform.position = glm::vec3(random(-50.0f, 50.0f), 0.0f, random(-50.0f, 50.0f));
+        object->addComponent<ColliderComponent>();
+        object->addComponent<HurtBoxComponent>();
+        level->gameObjects.push_back(std::move(object));
+    }
+    world.root = level;
+    world.play();
+    auto* collider = world.live->gameObjects[0]->getComponent<ColliderComponent>();
+    const double moving   = fastest([&] { collider->move(glm::vec3(0.05f, 0.0f, 0.0f)); });
+    const double hurting  = fastest([&] { updateHurtBoxes(*world.live); });
+    std::cout << "  1000 objects: one move() " << moving << " ms, all hurt boxes " << hurting << " ms\n";
+    world.stop();
+    world.root.reset();
+    std::cout << "----\n";
+}
 
 int main() {
     testFiles();
@@ -911,7 +907,7 @@ int main() {
     //testYaml();
     testInputFiles();
     testEntities();
-    testPhysics();
+    testHurtBoxes();
 
     // ---------------- window
     if (!glfwInit()) {
@@ -951,6 +947,8 @@ int main() {
 
     auto shader = std::make_unique<GLShader>(files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
     World& world = engine.world();
+    testCollisions(world);   // needs the engine: colliders look for each other in its world
+    testCollisionSpeed(world);
     InputManager& input = engine.input();
 
     // ---------------- scene test
@@ -1003,10 +1001,6 @@ int main() {
     //           << "The left cube follows the right one and jumps along\n"
     //           << "While stopped: WASD = fly, SHIFT = faster, right mouse drag = look around\n";
 
-    // ---------------- physics test
-    PhysicsDemo physics;
-    const IModel* cube = scenes.loadModel("assets/models/Cube/Cube.gltf");
-
     // ---------------- editor test
     // after our own scroll callback: ImGui passes the wheel on to the callback that was there before
     // in the engine GLFWWindow has the glfw lines and OpenGLRenderer the opengl3 lines
@@ -1049,8 +1043,6 @@ int main() {
         world.update(dt);   // the scripts and the entities do the rest
         updateTime += ((glfwGetTime() - started) * 1000.0 - updateTime) * 0.05;
 
-        physics.update(dt);
-
         // on play, damage carA only: carB and the file must stay at 100
         // the names can be changed in the inspector and the files, so they may not be found
         GameObject* liveA = world.live ? world.live->find("carA") : nullptr;
@@ -1085,8 +1077,6 @@ int main() {
         for (const auto& object : scene.entityObjects)
             object->draw(glm::mat4(1.0f), *shader);
         drawTime += ((glfwGetTime() - started) * 1000.0 - drawTime) * 0.05;
-
-        if (cube) physics.draw(*cube, *shader);
 
         // canvas goes last, on top of the world. Each box is a small window with its own camera
         // for now only the 3D objects of top-level boxes: 2D objects need a 2D shader
@@ -1143,14 +1133,6 @@ int main() {
         ImGui::Text("while playing:");
         ImGui::Text("C = 1000 more, T = 1000 more if there is room");
         ImGui::Text("X = 1000 fewer, Z = 1000 to sleep, V = wake all");
-        ImGui::End();
-        ImGui::Begin("Physics");
-        int sleeping = 0;
-        for (BodyId id = 0; id < physics.world.count(); id++) sleeping += physics.world.body(id).asleep;
-        ImGui::Text("%d boxes, %d asleep", (int)physics.world.count() - 1, sleeping);   // without the floor
-        if (ImGui::Button("throw a box")) physics.throwBox();
-        ImGui::SameLine();
-        if (ImGui::Button("reset")) physics.reset();
         ImGui::End();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

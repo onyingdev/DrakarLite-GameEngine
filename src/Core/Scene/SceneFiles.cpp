@@ -118,6 +118,7 @@ struct FieldReader : Fields {
     void add(const std::string& name, int& value) override         { names.push_back(name); readValue(node, name, value, where); }
     void add(const std::string& name, bool& value) override        { names.push_back(name); readValue(node, name, value, where); }
     void add(const std::string& name, std::string& value) override { names.push_back(name); readValue(node, name, value, where); }
+    void add(const std::string& name, glm::vec2& value) override   { names.push_back(name); readValue(node, name, value, where); }
     void add(const std::string& name, glm::vec3& value) override   { names.push_back(name); readValue(node, name, value, where); }
 };
 
@@ -168,6 +169,7 @@ struct FieldWriter : Fields {
     void add(const std::string& name, int& value) override         { names.push_back(name); values.push_back(asText(value)); }
     void add(const std::string& name, bool& value) override        { names.push_back(name); values.push_back(asText(value)); }
     void add(const std::string& name, std::string& value) override { names.push_back(name); values.push_back(asText(value)); }
+    void add(const std::string& name, glm::vec2& value) override   { names.push_back(name); values.push_back(asText(value)); }
     void add(const std::string& name, glm::vec3& value) override   { names.push_back(name); values.push_back(asText(value)); }
 };
 
@@ -179,7 +181,9 @@ static std::string writeComponent(Component& component) {
 
     std::string changed;
     for (size_t i = 0; i < now.values.size(); i++) {
-        if (i < standard.values.size() && now.values[i] == standard.values[i]) continue;
+        // looks it up by name: a Collider lists other values for a sphere than for its default box
+        const auto same = std::find(standard.names.begin(), standard.names.end(), now.names[i]);
+        if (same != standard.names.end() && now.values[i] == standard.values[same - standard.names.begin()]) continue;
         changed += (changed.empty() ? "" : ", ") + now.names[i] + ": " + now.values[i];
     }
     if (changed.empty()) return component.typeName;

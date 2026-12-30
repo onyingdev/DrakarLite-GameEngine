@@ -7,6 +7,7 @@
 #include "Render/API/IShader.h"
 
 struct Object;
+struct HurtBoxComponent;
 
 // base of every component. The functions do nothing here, each type overrides the ones it needs
 struct Component {
@@ -27,6 +28,11 @@ struct Component {
 
     virtual void start() {}                 // once, when play starts
     virtual void update(float /*dt*/) {}    // every frame while playing. dt = seconds since the last frame
+
+    // the object's HurtBox and another one touched each other, see HurtBoxComponent.h
+    virtual void onTriggerEnter(HurtBoxComponent& /*other*/) {}   // the first frame
+    virtual void onTriggerStay(HurtBoxComponent& /*other*/) {}    // every frame after that
+    virtual void onTriggerExit(HurtBoxComponent& /*other*/) {}    // not anymore
 
     // world = where to draw. The object passes it in, so the same component works on a GameObject and a CanvasObject
     virtual void draw(const glm::mat4& /*world*/, IShader& /*shader*/) const {}
