@@ -1,0 +1,26 @@
+# Gameplay inputs, scripts reads from this file
+# Keys of the engine and the editor are in engine_input.yaml
+#
+# Jump: Space                 one key
+# Jump: [Space, Enter]        any of them works
+# Reset: LeftCtrl+R           all needed together. The last one gives the value
+#
+# only keys here, the script decides what they move
+# use each action name in one group only, engine_input.yaml counts too
+actions:
+  Gameplay:
+    MoveForward: W
+    MoveBackward: S
+    MoveLeft: A
+    MoveRight: D
+    Sprint: LeftShift
+    Jump: Space
+    Grow: MouseWheel
+    Reset: LeftCtrl+R
+
+    # CubeSpawner, 1000 at a time
+    MoreCubes: C
+    TryMoreCubes: T     # only while there is room
+    FewerCubes: X
+    SleepCubes: Z
+    WakeCubes: V
