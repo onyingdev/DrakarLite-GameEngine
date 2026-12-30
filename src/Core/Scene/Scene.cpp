@@ -6,6 +6,7 @@ std::shared_ptr<Scene> Scene::makeLive() const
     live->name = name;
     for (const auto& object : gameObjects)   live->gameObjects.push_back(object->makeLive());
     for (const auto& object : canvasObjects) live->canvasObjects.push_back(object->makeLive());
+    for (const auto& object : entityObjects) live->entityObjects.push_back(object->makeLive());
     return live;
 }
 
@@ -13,12 +14,14 @@ void Scene::start()
 {
     for (const auto& object : gameObjects)   object->start();
     for (const auto& object : canvasObjects) object->start();
+    for (const auto& object : entityObjects) object->start();
 }
 
 void Scene::update(float dt)
 {
     for (const auto& object : gameObjects)   object->update(dt);
     for (const auto& object : canvasObjects) object->update(dt);
+    for (const auto& object : entityObjects) object->update(dt);   // one after the other, each uses all cores itself
 }
 
 static GameObject* findIn(const std::vector<std::unique_ptr<GameObject>>& objects, const std::string& objectName)

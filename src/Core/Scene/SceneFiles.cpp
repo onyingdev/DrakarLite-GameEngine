@@ -50,6 +50,13 @@ static bool convert(ryml::ConstNodeRef node, float& out) {
     return true;
 }
 
+static bool convert(ryml::ConstNodeRef node, int& out) {
+    float number;
+    if (!convert(node, number)) return false;
+    out = (int)number;
+    return true;
+}
+
 // [x, y] or [x, y, z]
 template<int N>
 static bool convert(ryml::ConstNodeRef node, glm::vec<N, float>& out) {
@@ -138,13 +145,14 @@ std::shared_ptr<Scene> SceneFiles::loadScene(const std::string& file, const std:
     ryml::Tree tree;
     if (!open(path, tree)) return nullptr;
     ryml::ConstNodeRef node = tree.crootref();
-    checkNames(node, { "name", "objects", "canvas" }, path);
+    checkNames(node, { "name", "objects", "canvas", "entities" }, path);
 
     auto scene = std::make_shared<Scene>();
     scene->name = std::filesystem::path(path).stem().string();
     readValue(node, "name", scene->name, path);
     for (ryml::ConstNodeRef line : readList(node, "objects", path)) scene->gameObjects.push_back(readObject(line, path));
     for (ryml::ConstNodeRef line : readList(node, "canvas", path))  scene->canvasObjects.push_back(readCanvas(line, path));
+    for (ryml::ConstNodeRef line : readList(node, "entities", path)) scene->entityObjects.push_back(readEntities(line, path));
     loading.erase(path);
 
     scenes[path] = scene;
@@ -204,6 +212,21 @@ std::unique_ptr<CanvasObject> SceneFiles::readCanvas(ryml::ConstNodeRef node, co
 
     readShared(node, *object, path, where);
     for (ryml::ConstNodeRef line : readList(node, "children", where)) object->children.push_back(readCanvas(line, path));
+    return object;
+}
+
+std::unique_ptr<EntityObjects> SceneFiles::readEntities(ryml::ConstNodeRef node, const std::string& path) {
+    auto object = std::make_unique<EntityObjects>();
+    readValue(node, "name", object->name, path);
+    const std::string where = object->name.empty() ? path : path + ", " + object->name;
+    checkNames(node, { "name", "position", "rotation", "scale", "reserve", "components" }, where);
+
+    readValue(node, "position", object->transform.position, where);
+    readValue(node, "rotation", object->transform.rotation, where);
+    readValue(node, "scale",    object->transform.scale, where);
+    readValue(node, "reserve",  object->reserve, where);
+
+    readShared(node, *object, path, where);
     return object;
 }
 

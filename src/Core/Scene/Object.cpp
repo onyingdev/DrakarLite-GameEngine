@@ -81,6 +81,8 @@ void GameObject::draw(const glm::mat4& parentWorld, IShader& shader) const
     if (scene) {
         for (const auto& child : scene->gameObjects)
             child->draw(world, shader);
+        for (const auto& child : scene->entityObjects)
+            child->draw(world, shader);
     }
 }
 

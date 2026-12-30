@@ -13,8 +13,12 @@ struct ScriptBase : Component {
         if (enabled && canRun()) tick(dt);
     }
 
-    // the object it sits on, null on a CanvasObject
+    // the object it sits on, null on a CanvasObject or EntityObjects
     GameObject* object() const { return dynamic_cast<GameObject*>(owner); }
+
+    // the EntityObjects it sits on, to reach its entities. Null on the other object types
+    //   pool()->entities.create();
+    EntityObjects* pool() const { return dynamic_cast<EntityObjects*>(owner); }
 
     // an object of the scene being played, by name. Null if there is none
     GameObject* find(const std::string& name) const { return world().active().find(name); }

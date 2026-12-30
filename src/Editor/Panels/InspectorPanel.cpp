@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <imgui.h>
+#include "Core/Scene/EntityObjects.h"
 #include "Core/Scene/Object.h"
 #include "Editor/Editor.h"
 
@@ -18,10 +19,16 @@ void InspectorPanel::draw() {
     std::snprintf(text, sizeof(text), "%s", object->name.c_str());
     if (ImGui::InputText("Name", text, sizeof(text))) object->name = text;
 
-    if (auto* game = dynamic_cast<GameObject*>(object)) {
-        ImGui::DragFloat3("Position", &game->transform.position.x, 0.05f);
-        ImGui::DragFloat3("Rotation", &game->transform.rotation.x, 0.5f);
-        ImGui::DragFloat3("Scale",    &game->transform.scale.x,    0.01f);
+    Transform3D* place = nullptr;
+    if (auto* game = dynamic_cast<GameObject*>(object)) place = &game->transform;
+    if (auto* pool = dynamic_cast<EntityObjects*>(object)) {
+        place = &pool->transform;
+        ImGui::Text("Entities: %d, room for %d", (int)pool->entities.count(), pool->reserve);
+    }
+    if (place) {
+        ImGui::DragFloat3("Position", &place->position.x, 0.05f);
+        ImGui::DragFloat3("Rotation", &place->rotation.x, 0.5f);
+        ImGui::DragFloat3("Scale",    &place->scale.x,    0.01f);
     }
     if (auto* canvas = dynamic_cast<CanvasObject*>(object)) {
         ImGui::DragFloat2("Position", &canvas->transform.position.x, 0.005f);

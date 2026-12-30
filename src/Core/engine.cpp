@@ -126,6 +126,8 @@ void Engine::frame() {
 
         for (const auto& object : m_world.active().gameObjects)
             object->draw(glm::mat4(1.0f), *m_shader);
+        for (const auto& object : m_world.active().entityObjects)
+            object->draw(glm::mat4(1.0f), *m_shader);
     }
 
     m_renderer->finishWindow();  // copy the finished picture onto the window
@@ -157,6 +159,8 @@ void Engine::frame() {
 
         if (object->scene) {
             for (const auto& child : object->scene->gameObjects)
+                child->draw(glm::mat4(1.0f), *m_shader);
+            for (const auto& child : object->scene->entityObjects)
                 child->draw(glm::mat4(1.0f), *m_shader);
         }
     }

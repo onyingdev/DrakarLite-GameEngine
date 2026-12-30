@@ -29,3 +29,11 @@ canvas:
     size: [150, 150]
     components:
       - Mesh: { model: assets/models/Cube/Cube.gltf }
+
+entities:
+  - name: cubes                  # many simple things. The components are shared by all of them
+    position: [0, 0, -45]        # behind the cars
+    reserve: 12000
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }
+      - CubeSpawner: { count: 10000 }

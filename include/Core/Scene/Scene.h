@@ -3,12 +3,14 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "Core/Scene/EntityObjects.h"
 #include "Core/Scene/Object.h"
 
 struct Scene {
     std::string name;
     std::vector<std::unique_ptr<GameObject>> gameObjects;
     std::vector<std::unique_ptr<CanvasObject>> canvasObjects;
+    std::vector<std::unique_ptr<EntityObjects>> entityObjects;
 
     // a separate copy to play with. Nested scenes are copied too, once for every placement
     std::shared_ptr<Scene> makeLive() const;
