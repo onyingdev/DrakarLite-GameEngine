@@ -73,9 +73,10 @@ void Engine::init() {
     //TODO: decouple for a custom shader loader interface
     m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
 
-    m_world.root = m_scenes.loadScene("assets/scenes/root.scn");
+    m_world.root = m_scenes.loadScene(m_settings.scene);
     auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
-    if (!m_world.root || !tools) throw std::runtime_error("[Engine] root.scn and tools.scn must load, see the messages above");
+    if (!m_world.root) throw std::runtime_error("[Engine] can't start with " + m_settings.scene + ", see the messages above. Another one can be set in app/Config/settings.yaml");
+    if (!tools)        throw std::runtime_error("[Engine] tools.scn must load, see the messages above");
 
     m_world.tools = tools->makeLive();   // engine scripts always run, so they need their own copy right away
     m_world.tools->start();
@@ -203,6 +204,7 @@ void Engine::shutdown() {
     //unload scenes from memory, for now simply turn it off
     m_world.live.reset();   // the world goes first: its components point to the models
     m_world.root.reset();
+    m_world.next.reset();
     m_world.tools.reset();
     m_scenes.scenes.clear();
     m_scenes.objects.clear();

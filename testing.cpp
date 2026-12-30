@@ -253,6 +253,59 @@ actions:
     std::cout << "----\n";
 }
 
+// ---------------- settings, and changing to another scene
+
+// opens another scene from inside the one being played, like a door to the next level
+struct SceneOpener : Component {
+    World* world = nullptr;
+    std::shared_ptr<Scene> to;
+    void update(float) override { world->open(to); }
+};
+
+void testOpenScene() {
+    std::cout << "---- settings and opening scenes\n";
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "drakar_test_settings";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+
+    FileManager files;
+    files.addSource("test", folder.string(), true);
+    EngineSettings written;
+    written.scene = "assets/scenes/other.scn";
+    written.window.width = 1000;
+    written.save(files, "test/settings.yaml");
+    EngineSettings read;
+    check("settings come back", read.load(files, "test/settings.yaml") && read.scene == written.scene && read.window.width == 1000);
+    files.write("test/old.yaml", "window:\n  width: 900\n");
+    EngineSettings old;
+    check("a file without a scene starts root.scn", old.load(files, "test/old.yaml") && old.scene == "assets/scenes/root.scn" && old.window.width == 900);
+    std::filesystem::remove_all(folder);
+
+    World world;
+    auto first  = std::make_shared<Scene>();
+    auto second = std::make_shared<Scene>();
+    second->name = "second";
+    world.root = first;
+
+    world.open(second);
+    check("open waits for the next update", world.root == first);
+    world.open(nullptr);   // a scene that couldn't be loaded
+    world.update(0.0f);
+    check("then it's there, still stopped", world.root == second && !world.live);
+
+    first->gameObjects.push_back(std::make_unique<GameObject>());
+    auto* opener = first->gameObjects[0]->addComponent<SceneOpener>();
+    opener->world = &world;
+    opener->to    = second;
+    world.root = first;
+    world.play();
+    world.update(0.0f);
+    check("a script can finish its frame first", world.live && world.live->gameObjects.size() == 1);
+    world.update(0.0f);
+    check("while playing, the new one plays", world.root == second && world.live && world.live->name == "second");
+    std::cout << "----\n";
+}
+
 // ---------------- objects and scenes from files
 
 // needs the window, because models go to the graphics card. Its files go in the system's temporary folder
@@ -1003,6 +1056,7 @@ int main() {
     testFileChanges();
     //testYaml();
     testInputFiles();
+    testOpenScene();
     testEntities();
     testHurtBoxes();
     testRaycasts();

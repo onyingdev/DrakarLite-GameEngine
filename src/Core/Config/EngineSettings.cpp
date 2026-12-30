@@ -24,6 +24,12 @@ bool EngineSettings::load(FileManager& files, const std::string& path) {
         return false;
     }
 
+    if (root.has_child("scene")) {   // without it, the default stays
+        const std::string value = root["scene"].has_val() ? text(root["scene"].val()) : "";
+        if (!value.empty()) scene = value;
+        else std::cerr << "[Settings] " << path << ": \"scene:\" needs a .scn file\n";
+    }
+
     for (ryml::ConstNodeRef line : root["window"].children()) {
         const std::string name  = text(line.key());
         const std::string value = line.has_val() ? text(line.val()) : "";
@@ -55,6 +61,7 @@ bool EngineSettings::load(FileManager& files, const std::string& path) {
 bool EngineSettings::save(FileManager& files, const std::string& path) const {
     std::ostringstream out;
     out << "# written by the engine when a setting changes, so your own comments here get lost\n"
+        << "scene: " << scene << "   # the one the engine starts with\n"
         << "window:\n"
         << "  mode: " << modeNames[(int)window.mode] << "   # windowed, fullscreen or borderless\n"
         << "  width: " << window.width << "     # the normal window, and the resolution in fullscreen\n"

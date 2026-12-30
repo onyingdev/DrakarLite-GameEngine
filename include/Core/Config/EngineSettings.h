@@ -84,9 +84,10 @@ struct WindowSettings {
 struct EngineSettings {
     RenderBackend    backend = RenderBackend::OpenGL;
     WindowSettings   window;
+    std::string      scene = "assets/scenes/root.scn";   ///< the one the engine starts with
     RenderSettings   render;    ///< internal resolution + AA, consumed by IRenderer
 
-    // for now only the window's mode, size and vsync are in the file
+    // for now only the scene and the window's mode, size and vsync are in the file
     // load: false when it can't be read. Mistakes in it are printed, and that value keeps its default
     //   settings.load(files, "config/settings.yaml");
     bool load(FileManager& files, const std::string& path);

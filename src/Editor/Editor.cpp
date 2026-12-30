@@ -1,7 +1,10 @@
 #include "Editor/Editor.h"
 
+#include <iostream>
+#include <string>
 #include <imgui.h>
 #include <imgui_internal.h>   // BeginViewportSideBar, for the toolbar
+#include "Components/CameraComponent.h"
 #include "Core/engine.h"
 
 void Editor::draw() {
@@ -15,6 +18,27 @@ void Editor::draw() {
     // ----------------- menu bar
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
+            if (ImGui::BeginMenu("Open Scene")) {
+                if (ImGui::IsWindowAppearing()) engine.files().scan();   // also finds scenes made since the start
+
+                std::string chosen;
+                for (const auto& [path, record] : engine.files().records) {
+                    // tools.scn is the engine's own, it's always open
+                    if (record.missing || !path.starts_with("assets/") || !path.ends_with(".scn") || path == "assets/scenes/tools.scn") continue;
+                    const auto loaded = engine.scenes().scenes.find(path);
+                    const bool current = loaded != engine.scenes().scenes.end() && loaded->second == world.root;
+                    if (ImGui::MenuItem(path.c_str(), nullptr, current)) chosen = path;
+                }
+
+                // the old one stays loaded, so its unsaved changes aren't lost and Save still writes them
+                if (!chosen.empty()) {
+                    const std::shared_ptr<Scene> scene = engine.scenes().loadScene(chosen);   // it already says why it can't
+                    if (scene && !findCamera(*scene).camera)
+                        std::cerr << "[Editor] " << chosen << " has no camera, its 3D objects won't be drawn while playing\n";
+                    world.open(scene);
+                }
+                ImGui::EndMenu();
+            }
             if (ImGui::MenuItem("Save", "Ctrl+S")) engine.scenes().save();
             ImGui::Separator();
             if (ImGui::MenuItem("Quit")) engine.requestQuit();

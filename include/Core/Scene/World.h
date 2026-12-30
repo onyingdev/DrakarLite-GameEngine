@@ -10,6 +10,7 @@ struct World {
     std::shared_ptr<Scene> root;   // the recipe: what the file holds. Playing never changes it
     std::shared_ptr<Scene> live;   // the cake: made from root when play starts, empty when stopped
     std::shared_ptr<Scene> tools;  // engine scripts: always running, never drawn. From a file: loadScene(path)->makeLive()
+    std::shared_ptr<Scene> next;   // waits here until the next update, see open
     bool paused = false;           // time stands still, but scripts still run, so a pause menu can react
 
     void play() {
@@ -23,7 +24,21 @@ struct World {
         live.reset();
     }
 
+    // changes to another scene. If the game was playing, the new one starts playing too
+    // not right away but at the next update, so a script can call it without deleting itself halfway. Null does nothing
+    //   world().open(Engine::instance().scenes().loadScene("assets/scenes/level2.scn"));
+    void open(std::shared_ptr<Scene> scene) {
+        if (scene) next = std::move(scene);
+    }
+
     void update(float dt) {
+        if (next) {
+            const std::shared_ptr<Scene> old = live;   // kept until the new one exists, so they can't get the same address: the editor compares it
+            stop();
+            root = std::move(next);
+            if (old) play();
+        }
+
         if (tools) tools->update(dt);   // first, so it can start or stop the game safely
         if (live)  live->update(paused ? 0.0f : dt);
         if (live && !paused) {   // last, when everything has moved
