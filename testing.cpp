@@ -340,6 +340,34 @@ entities:
         check("playing fills them", liveCubes->entityObjects.size() == 1 && liveCubes->entityObjects[0]->entities.count() == 10);
     }
 
+    // saving, and loading it again as if the engine was restarted
+    files.write("test/save.scn", "# stays\nobjects:\n  - name: car\n    object: test/car.gobj\n    components:\n      - Spin\n      - Health: { health: 80 }\n");
+    auto before = scenes.loadScene("test/save.scn");
+    std::string text;
+    check("nothing changed = nothing written", scenes.save() && files.read("test/save.scn", text) && text.find("- Spin\n") != std::string::npos);
+    if (before && before->gameObjects.size() == 1) {
+        GameObject& car = *before->gameObjects[0];
+        car.name = "it's \"new\": #1";
+        car.transform.position = glm::vec3(0.1f, -2.0f, 1000000.0f);
+        car.getComponent<SpinComponent>()->speed = 12.5f;
+        check("it saves", scenes.save());
+
+        SceneFiles again(files);
+        auto after = again.loadScene("test/save.scn");
+        check("everything comes back", after && after->gameObjects.size() == 1
+                                       && after->gameObjects[0]->name == car.name
+                                       && after->gameObjects[0]->source
+                                       && after->gameObjects[0]->transform.position == car.transform.position
+                                       && after->gameObjects[0]->getComponent<SpinComponent>()->speed == 12.5f
+                                       && after->gameObjects[0]->getComponent<HealthComponent>()->health == 80.0f);
+        check("the comment on top stays", files.read("test/save.scn", text) && text.starts_with("# stays\n"));
+
+        std::cout << "one [Scenes] message that it's not saved is meant to be here:\n";
+        files.write("test/save.scn", text + "# by hand\n");
+        car.name = "other";
+        check("changes made outside the engine are never overwritten", !scenes.save());
+    }
+
     std::cout << "[Scenes], [Yaml] and [Files] messages from here on are meant to be there:\n";
     files.write("test/broken.scn", "objects: [ { name: carA }");
     check("a broken file gives nothing, no crash", !scenes.loadScene("test/broken.scn"));
@@ -465,7 +493,7 @@ void testEntities() {
     // what play does
     EntityObjects recipe;
     recipe.reserve = 20;
-    recipe.addComponent<CubeSpawner>()->count = 10.0f;
+    recipe.addComponent<CubeSpawner>()->count = 10;
     auto live = recipe.makeLive();
     live->start();
     check("playing fills the copy, not the recipe", live->entities.count() == 10 && recipe.entities.count() == 0);

@@ -8,9 +8,15 @@ void Editor::draw() {
     Engine& engine = Engine::instance();
     World&  world  = engine.world();
 
+    // OverActive: also while typing in a text box
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal | ImGuiInputFlags_RouteOverActive))
+        engine.scenes().save();
+
     // ----------------- menu bar
     if (ImGui::BeginMainMenuBar()) {
         if (ImGui::BeginMenu("File")) {
+            if (ImGui::MenuItem("Save", "Ctrl+S")) engine.scenes().save();
+            ImGui::Separator();
             if (ImGui::MenuItem("Quit")) engine.requestQuit();
             ImGui::EndMenu();
         }
