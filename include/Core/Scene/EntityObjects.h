@@ -215,7 +215,15 @@ struct Spin {
 };
 // takes up room on the ground: two entities with this can't stand inside each other, also not from different EntityObjects
 // seen from above it's a circle, and height doesn't count. Only against other entities, not against a Collider
-struct Solid { float radius = 0.5f; };        // in the scene's units, the scale of the Place doesn't change it
+struct Solid {
+    float radius = 0.5f;                      // in the scene's units, the scale of the Place doesn't change it
+    float weight = 1.0f;                      // more than 0. When two push each other, the heavier one moves less
+};
+// a wall for everyone with a Solid. It turns with its Place and never moves by itself, and height doesn't count here either
+struct SolidBox {
+    glm::vec2 halfSize{0.5f};                 // from the middle to the sides, x and z. The scale of the Place doesn't change it
+    glm::vec2 center{0.0f};                   // moves it away from the Place, x and z. For a model whose origin isn't in the middle
+};
 
 // an object in a scene like GameObject and CanvasObject, but it holds many entities
 // its components are shared by all of them: one Mesh for the look, and a script runs once and not once per entity
@@ -232,5 +240,5 @@ struct EntityObjects : Object {
     void draw(const glm::mat4& parentWorld, IShader& shader);
 };
 
-// moves entities with a Solid out of each other. The scene calls this once per frame, after everything moved
+// moves entities with a Solid out of each other, and out of every SolidBox. The scene calls this once per frame, after everything moved
 void pushEntitiesApart(const std::vector<std::unique_ptr<EntityObjects>>& pools);
