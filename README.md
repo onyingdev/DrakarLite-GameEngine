@@ -40,6 +40,13 @@ cmake -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release -j
 ```
 
+SDK, the ready-made engine to make games in their own folder (see [docs/sdk.md](docs/sdk.md)):
+```powershell
+cmake -B build-sdk -G "MinGW Makefiles" -DDRAKAR_SDK=ON
+cmake --build build-sdk -j
+cmake --install build-sdk
+```
+
 Clean rebuild:
 ```powershell
 Remove-Item -Recurse -Force build

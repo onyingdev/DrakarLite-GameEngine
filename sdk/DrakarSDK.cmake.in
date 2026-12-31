@@ -1,0 +1,44 @@
+# the ready-made engine, for the CMakeLists.txt of a game:
+#   include(sdk/DrakarSDK.cmake)
+#   target_link_libraries(MyGame PRIVATE DrakarEngine)
+# DRAKAR_RUNTIME = the files that have to be next to the game's program
+
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS @DRAKAR_GCC@)
+    message(FATAL_ERROR "The engine was made with GCC @DRAKAR_GCC@, so the game needs GCC @DRAKAR_GCC@ or newer. "
+        "This is ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}. "
+        "On Windows use the UCRT64 one from MSYS2: delete build/, then cmake -B build -G \"MinGW Makefiles\"")
+endif()
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)   # without a type nothing is optimised
+endif()
+set(CMAKE_CXX_EXTENSIONS OFF)                        # the same as the engine
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)   # optimises all scripts together
+set(CMAKE_INSTALL_RPATH "$ORIGIN")                   # Linux only looks next to the program if told to
+
+if(WIN32)
+    file(GLOB DRAKAR_LIBRARIES ${CMAKE_CURRENT_LIST_DIR}/lib/*.a)
+else()
+    file(GLOB DRAKAR_LIBRARIES ${CMAKE_CURRENT_LIST_DIR}/bin/*.so)
+endif()
+file(GLOB DRAKAR_RUNTIME ${CMAKE_CURRENT_LIST_DIR}/bin/*)
+
+# GCC's own .dll files. From your GCC and not from the SDK: a newer one also works for the engine, an older one doesn't work for your game
+if(WIN32)
+    cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH GCC_FOLDER)
+    foreach(name libstdc++-6 libgcc_s_seh-1 libgomp-1 libwinpthread-1)
+        list(APPEND DRAKAR_RUNTIME ${GCC_FOLDER}/${name}.dll)
+    endforeach()
+endif()
+
+find_package(OpenMP REQUIRED COMPONENTS CXX)   # parallelFor is in a header, so the game needs it too
+
+add_library(DrakarEngine INTERFACE)
+target_include_directories(DrakarEngine SYSTEM INTERFACE ${CMAKE_CURRENT_LIST_DIR}/include)
+target_link_libraries(DrakarEngine INTERFACE ${DRAKAR_LIBRARIES} OpenMP::OpenMP_CXX)
+target_compile_features(DrakarEngine INTERFACE cxx_std_20)
+target_compile_definitions(DrakarEngine INTERFACE GLAD_GLAPI_EXPORT GLFW_DLL)
+
+# the options the engine was made with. Entities::each and all of glm are in headers, so they are compiled in the game
+target_compile_options(DrakarEngine INTERFACE @DRAKAR_OPTIMISE@)
+target_link_options(DrakarEngine INTERFACE $<$<CONFIG:Release>:-s>)   # -s = a smaller file, without the names a debugger uses
