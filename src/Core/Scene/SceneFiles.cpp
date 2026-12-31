@@ -397,7 +397,7 @@ const IModel* SceneFiles::loadModel(const std::string& file, const std::string& 
     if (!user.empty()) files.records[user].uses.insert(path);
     if (!models.contains(path)) {
         ModelData data = gltf::Load(files, path);
-        if (data.valid) models[path] = std::make_unique<GLModel>(data);
+        if (data.valid) models[path] = std::make_unique<GLModel>(data, textureFilter);
         else            models[path] = nullptr;   // remembered too, so it isn't tried again for every object
     }
     return models[path].get();

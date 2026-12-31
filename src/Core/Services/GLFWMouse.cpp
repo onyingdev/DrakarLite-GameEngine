@@ -21,6 +21,7 @@ void GLFWMouse::update() {
 
     values["MouseLeft"]  = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT)  == GLFW_PRESS ? 1.0f : 0.0f;
     values["MouseRight"] = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS ? 1.0f : 0.0f;
+    values["MouseMiddle"] = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS ? 1.0f : 0.0f;
 }
 
 float GLFWMouse::value(const std::string& control) const {

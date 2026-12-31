@@ -1,8 +1,18 @@
 #include "Render/GL/GLmodel.h"
 
-GLModel::GLModel(const ModelData& data)
+GLModel::GLModel(const ModelData& data, TextureFilter filter)
 {
     if (!data.valid) return;
+
+    // how a texture is read when it's shown smaller or bigger than it is. Trilinear, unless the settings say something else
+    GLint smaller = GL_LINEAR_MIPMAP_LINEAR;
+    GLint bigger  = GL_LINEAR;
+    if (filter == TextureFilter::Bilinear) smaller = GL_LINEAR_MIPMAP_NEAREST;
+    if (filter == TextureFilter::Linear)   smaller = GL_LINEAR;
+    if (filter == TextureFilter::Nearest) {   // no filtering, hard pixels
+        smaller = GL_NEAREST;
+        bigger  = GL_NEAREST;
+    }
 
     for (const TextureData& td : data.textures) {
         GLuint id = 0;
@@ -34,8 +44,8 @@ GLModel::GLModel(const ModelData& data)
         glGenerateMipmap(GL_TEXTURE_2D);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smaller);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, bigger);
 
         m_textures.push_back(id);
     }

@@ -7,6 +7,7 @@
 #include "Core/FileManager.h"
 #include "Core/Scene/Scene.h"
 #include "Render/API/IModel.h"
+#include "Render/API/RenderSettings.h"
 
 // rapidyaml's types, only named here. SceneFiles.cpp is the only file that includes it
 namespace c4::yml { class ConstNodeRef; class Tree; }
@@ -25,6 +26,7 @@ struct SceneFiles {
     std::map<std::string, std::shared_ptr<Scene>> scenes;
     std::map<std::string, std::unique_ptr<IModel>> models;        // clear it before the window closes, they live on the graphics card
     std::set<std::string> loading;                                // files we are in the middle of, to notice one that contains itself
+    TextureFilter textureFilter = TextureFilter::Trilinear;       // for the models loaded from now on. The engine sets it from the settings
     std::map<std::string, SavedFile> saved;                       // by path, as they were at the last load or save
 
     explicit SceneFiles(FileManager& files);

@@ -21,9 +21,14 @@ void GamePanel::draw() {
     // upside down: OpenGL starts at the bottom row, ImGui at the top
     ImGui::Image((ImTextureID)engine.renderer().pictureTexture(), size, ImVec2(0, 1), ImVec2(1, 0));
 
+    const ImVec2 start   = ImGui::GetItemRectMin();
+    const ImVec2 pointer = ImGui::GetMousePos();
+    mouse.x = (pointer.x - start.x) / size.x * 2.0f - 1.0f;
+    mouse.y = 1.0f - (pointer.y - start.y) / size.y * 2.0f;   // ImGui counts y downwards
+
     // ImGui keeps the mouse for itself over any panel. Over the picture it belongs to the game
     // also when a drag that started here leaves the panel, so looking around doesn't stop at the edge
-    const bool hovered = ImGui::IsItemHovered();
+    hovered = ImGui::IsItemHovered();
     const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right);
     if (hovered && clicked) dragging = true;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) dragging = false;

@@ -1,5 +1,6 @@
 #include "Core/Config/EngineSettings.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -9,6 +10,9 @@
 
 // how the file writes each WindowMode, in the same order
 static const std::string modeNames[] = { "windowed", "fullscreen", "borderless" };
+
+// how the file writes each TextureFilter, in the same order. Anisotropic isn't built yet, so it can't be chosen
+static const std::string filterNames[] = { "nearest", "linear", "bilinear", "trilinear" };
 
 static std::string text(ryml::csubstr s) {
     return s.len > 0 ? std::string(s.str, s.len) : "";
@@ -55,6 +59,24 @@ bool EngineSettings::load(FileManager& files, const std::string& path) {
 
         if (!good) std::cerr << "[Settings] " << path << ": can't use \"" << name << ": " << value << "\"\n";
     }
+
+    if (root.has_child("render") && root["render"].is_map()) {   // without it, the defaults stay
+        for (ryml::ConstNodeRef line : root["render"].children()) {
+            const std::string name  = text(line.key());
+            const std::string value = line.has_val() ? text(line.val()) : "";
+            bool good = false;
+
+            if (name == "textureFilter") {
+                for (int i = 0; i < 4; i++) {
+                    if (value != filterNames[i]) continue;
+                    render.textureFilter = (TextureFilter)i;
+                    good = true;
+                }
+            }
+
+            if (!good) std::cerr << "[Settings] " << path << ": can't use \"" << name << ": " << value << "\"\n";
+        }
+    }
     return true;
 }
 
@@ -66,6 +88,8 @@ bool EngineSettings::save(FileManager& files, const std::string& path) const {
         << "  mode: " << modeNames[(int)window.mode] << "   # windowed, fullscreen or borderless\n"
         << "  width: " << window.width << "     # the normal window, and the resolution in fullscreen\n"
         << "  height: " << window.height << "\n"
-        << "  vsync: " << (window.vsync ? "true" : "false") << "\n";
+        << "  vsync: " << (window.vsync ? "true" : "false") << "\n"
+        << "render:\n"
+        << "  textureFilter: " << filterNames[std::min((int)render.textureFilter, 3)] << "   # nearest (no filtering), linear, bilinear or trilinear. Needs a restart\n";
     return files.write(path, out.str());
 }

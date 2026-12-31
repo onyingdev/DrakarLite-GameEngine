@@ -10,7 +10,7 @@ struct GLFWMouse : IInputDevice {
     GLFWwindow* window;
     // MouseX, MouseY and MouseWheel are how far it moved since the last frame, up and right are positive
     std::unordered_map<std::string, float> values = {
-        { "MouseLeft", 0.0f }, { "MouseRight", 0.0f },
+        { "MouseLeft", 0.0f }, { "MouseRight", 0.0f }, { "MouseMiddle", 0.0f },   // middle = pressing the wheel
         { "MouseX", 0.0f }, { "MouseY", 0.0f }, { "MouseWheel", 0.0f },
     };
     double lastX = 0.0, lastY = 0.0;
