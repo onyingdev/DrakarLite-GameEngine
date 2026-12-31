@@ -1,0 +1,23 @@
+name: crowd-demo
+objects:
+  - name: camera
+    position: [0, 50, 0]
+    rotation: [-45, 0, 0] 
+    components:
+      - Camera: { main: true, orthographic: true, height: 60 }
+      - TopDownCamera
+
+  - name: ground
+    position: [0, -1, 0]
+    scale: [20, 0.01, 20]
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }
+      - Collider: { shape: plane, oneSided: false }
+
+entities:
+  - name: crowd
+    position: [0, 0, 0]
+    reserve: 1000 
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }
+      - CrowdSpawner

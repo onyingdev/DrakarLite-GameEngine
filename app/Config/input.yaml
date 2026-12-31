@@ -17,6 +17,17 @@ actions:
     Jump: Space
     Grow: MouseWheel
     Reset: LeftCtrl+R
+    CameraX: MouseX     # CameraFollow
+    CameraY: MouseY
+
+    # TopDownCamera. Not WASD, those move the player
+    CameraDragX: MouseRight+MouseX
+    CameraDragY: MouseRight+MouseY
+    CameraZoom: MouseWheel
+    CameraUp: Up
+    CameraDown: Down
+    CameraLeft: Left
+    CameraRight: Right
 
     # CubeSpawner, 1000 at a time
     MoreCubes: C
