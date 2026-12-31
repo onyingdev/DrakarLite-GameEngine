@@ -8,17 +8,31 @@ struct CrowdSpawner : Script {
 
     // once, when play starts
     void start() override {
-        Entities& entities = pool()->entities;
-        const Entity person = entities.create();
+        // example of how to create an entity
+        // Entities& entities = pool()->entities;
+        // const Entity person = entities.create();
 
-        Place place;
-        place.position = glm::vec3(0.0f, -0.8f, 0.0f);
-        place.scale    = glm::vec3(0.2f);
-        entities.add(person, place);
+        // Place place;
+        // place.position = glm::vec3(0.0f, -0.8f, 0.0f);
+        // place.scale    = glm::vec3(0.2f); // change for actual model size
+        // entities.add(person, place);
     }
 
     // every frame, once for the whole crowd and not once per entity
     void tick(float /*dt*/) override {
+        Entities& entities = pool()->entities;
+        for (int i = 0; i < 1000; i++) {
+            const Entity cube = entities.tryCreate();
+            if (!entities.alive(cube)) break;
+
+                Place place;
+                place.position.x = (float)(i % 40) - 19.5f;   // column
+                place.position.y = -0.8f;                     // on the ground
+                place.position.z = (float)(i / 40) - 12.0f;   // row
+                place.scale      = glm::vec3(0.2f);
+                entities.add(cube, place);
+        }
+        //Place* place = entities.get<Place>(entities);
     }
 };
 

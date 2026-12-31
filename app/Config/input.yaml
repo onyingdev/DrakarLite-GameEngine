@@ -23,11 +23,20 @@ actions:
     # TopDownCamera. Not WASD, those move the player
     CameraDragX: MouseRight+MouseX
     CameraDragY: MouseRight+MouseY
+    CameraTurn: MouseMiddle+MouseX   # press the wheel and drag
     CameraZoom: MouseWheel
     CameraUp: Up
     CameraDown: Down
     CameraLeft: Left
     CameraRight: Right
+
+    # MC village demo
+    ToggleWave: Space         # starts the wave, or stops it and resets everything
+    PlaceGolem: MouseLeft     # while no barriers are placed
+    BarrierMode: B            # on and off
+    PermanentMode: N          # the same for permanent barriers
+    PlaceBarrier: MouseLeft   # while one of these two is on
+    RotateBarrier: R
 
     # CubeSpawner, 1000 at a time
     MoreCubes: C
