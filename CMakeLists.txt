@@ -21,7 +21,7 @@ add_subdirectory(vendor)
 # components and scripts put themselves in the engine's list, so a new .cpp in these folders is all it takes
 # CONFIGURE_DEPENDS: every build looks for new files
 file(GLOB ENGINE_COMPONENTS CONFIGURE_DEPENDS src/Components/*.cpp src/Core/Assets/Scripts/*.cpp)
-file(GLOB GAME_SCRIPTS      CONFIGURE_DEPENDS assets/scripts/*.cpp)
+file(GLOB_RECURSE GAME_SCRIPTS CONFIGURE_DEPENDS assets/scripts/*.cpp)
 
 # shared (.dll / .so), so the programs and later the compiled scripts all use the same engine
 add_library(DrakarEngine SHARED
