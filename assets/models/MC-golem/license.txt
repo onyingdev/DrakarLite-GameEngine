@@ -1,0 +1,11 @@
+Model Information:
+* title:	Minecraft Iron Golem
+* source:	https://sketchfab.com/3d-models/minecraft-iron-golem-a34d28d5761040559d669e77090cbfaf
+* author:	imnamedgamer (https://sketchfab.com/imnamedgamer)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Minecraft Iron Golem" (https://sketchfab.com/3d-models/minecraft-iron-golem-a34d28d5761040559d669e77090cbfaf) by imnamedgamer (https://sketchfab.com/imnamedgamer) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

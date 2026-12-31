@@ -1,5 +1,7 @@
 #include "Core/engine.h"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <glm/glm.hpp>
@@ -73,6 +75,7 @@ void Engine::init() {
     //TODO: decouple for a custom shader loader interface
     m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
 
+    m_scenes.textureFilter = m_settings.render.textureFilter;   // before the first model is loaded
     m_world.root = m_scenes.loadScene(m_settings.scene);
     auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
     if (!m_world.root) throw std::runtime_error("[Engine] can't start with " + m_settings.scene + ", see the messages above. Another one can be set in app/Config/settings.yaml");
@@ -124,6 +127,19 @@ void Engine::frame() {
     }
 
     m_world.update(m_deltaTime);
+
+    // playing locks the mouse in the game. FreeCursor gives it back, a click on the picture locks it again
+    // clicks on a panel don't count, the mouse device already leaves those out
+    if (m_input.pressed("FreeCursor")) m_cursorFree = true;
+    if (m_input.pressed("LockCursor")) m_cursorFree = false;
+    if (!m_world.live || m_world.paused) m_cursorFree = false;   // so play and resume lock it
+
+    const bool lockCursor = m_world.live && !m_world.paused && m_world.lockCursor && !m_cursorFree;
+    m_window->lockCursor(lockCursor);
+
+    // the hidden mouse still moves, the panels must not react to it
+    if (lockCursor) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    else            ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 
     m_renderer->beginScene();    // clear to the teal colour
     m_shader->use();
@@ -183,6 +199,7 @@ void Engine::frame() {
     m_renderer->beginUI();
     m_window->beginUI();
     ImGui::NewFrame();
+    m_gamePanel->hovered = false;   // it says so itself when it is. Behind another tab it isn't drawn at all
     m_editor.draw();
     ImGui::Render();
     m_renderer->drawUI();
@@ -190,6 +207,40 @@ void Engine::frame() {
 
     m_window->swapBuffers();     // show it
     m_window->pollEvents();      // answer the OS, handle X and resize
+}
+
+MouseRay Engine::mouseRay() const {
+    MouseRay ray;
+    if (!m_gamePanel) return ray;   // before init
+    const FoundCamera eye = findCamera(m_world.live ? *m_world.live : *m_world.tools);   // the one we look through, like in frame
+    if (!eye.camera) return ray;
+
+    const float width  = (float)m_settings.render.renderWidth;
+    const float height = (float)m_settings.render.renderHeight;
+
+    // where on the picture, -1..1 from left to right and from bottom to top
+    glm::vec2 mouse = m_gamePanel->mouse;
+    if (m_gamePanel->open) {
+        if (!m_gamePanel->hovered) return ray;
+    } else {
+        // the picture is straight on the window, in the middle and not stretched. The same maths as finishWindow
+        const ImGuiViewport* window = ImGui::GetMainViewport();
+        const ImVec2 pointer = ImGui::GetMousePos();
+        const float scale = std::min(window->Size.x / width, window->Size.y / height);
+        if (scale <= 0.0f) return ray;   // minimized
+        mouse.x = (pointer.x - window->Pos.x - window->Size.x * 0.5f) / (width * scale * 0.5f);
+        mouse.y = (window->Pos.y + window->Size.y * 0.5f - pointer.y) / (height * scale * 0.5f);
+        if (std::abs(mouse.x) > 1.0f || std::abs(mouse.y) > 1.0f) return ray;   // on the black bars
+    }
+
+    // the camera turns the world into the picture, the inverse goes back. Once for the closest point and once for the farthest
+    const glm::mat4 back = glm::inverse(eye.camera->projection(width / height) * eye.camera->view(eye.world));
+    const glm::vec4 closest  = back * glm::vec4(mouse, -1.0f, 1.0f);
+    const glm::vec4 farthest = back * glm::vec4(mouse, 1.0f, 1.0f);
+    ray.from      = glm::vec3(closest) / closest.w;
+    ray.direction = glm::normalize(glm::vec3(farthest) / farthest.w - ray.from);
+    ray.valid     = true;
+    return ray;
 }
 
 void Engine::setWindow(const WindowSettings& window) {

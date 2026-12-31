@@ -22,6 +22,7 @@ void Scene::update(float dt)
     for (const auto& object : gameObjects)   object->update(dt);
     for (const auto& object : canvasObjects) object->update(dt);
     for (const auto& object : entityObjects) object->update(dt);   // one after the other, each uses all cores itself
+    if (dt > 0.0f) pushEntitiesApart(entityObjects);               // not while paused
 }
 
 static GameObject* findIn(const std::vector<std::unique_ptr<GameObject>>& objects, const std::string& objectName)

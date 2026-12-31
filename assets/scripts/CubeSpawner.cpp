@@ -17,7 +17,12 @@ void CubeSpawner::handOut(Entity cube) {
     axis.y += 2.0f;   // never zero, so it can be normalized
 
     Entities& entities = pool()->entities;
-    entities.add(cube, Place{ .position = position, .scale = glm::vec3(0.2f) });
+
+    Place place;
+    place.position = position;
+    place.scale    = glm::vec3(0.2f);
+    entities.add(cube, place);
+
     entities.add(cube, Velocity{ velocity });
     if (cube.index % 2 == 0) entities.add(cube, Spin{ glm::normalize(axis), 90.0f });   // only half of them spin
 }

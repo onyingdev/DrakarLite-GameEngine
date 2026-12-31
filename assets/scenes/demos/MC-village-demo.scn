@@ -1,0 +1,51 @@
+name: village-demo
+objects:
+  - name: camera
+    position: [0, 100, 100]
+    rotation: [-45, 0, 0]
+    components:
+      - Camera: { main: true, orthographic: true, height: 30, farPlane: 500 }
+      - TopDownCamera
+
+  - name: ground
+    position: [0, -0.01, 0]
+    scale: [20, 0.01, 20]
+    components:
+      #- Mesh: { model: assets/models/Cube/Cube.gltf }
+      - Collider: { shape: plane, oneSided: false }
+
+  - name: waves
+    components:
+      - WaveManager: { morePerWave: 100 }
+
+entities:
+  - name: villagers
+    position: [0, 0, 0]
+    reserve: 10000
+    components:
+      - Mesh: { model: assets/models/MC-villager/villager.glb }
+      - VillagerManager: { count: 50, roamRadius: 10, walkSpeed: 3 }
+      - Knockback
+
+  - name: zombies
+    position: [0, 0, 0]
+    reserve: 10000
+    components:
+      - Mesh: { model: assets/models/MC-zombie/zombie.glb }
+      - ZombieManager: { count: 10000, spawnDistance: 50, walkSpeed: 3.5, searchSpeed: 2, seeDistance: 6, attackRange: 1 }
+      - Knockback
+
+  - name: golems
+    position: [0, 0, 0]
+    reserve: 10000
+    components:
+      - Mesh: { model: assets/models/MC-golem/golem.glb }
+      - GolemManager: { count: 0, walkSpeed: 2, seeDistance: 7, attackRange: 1.5 }
+      - Knockback
+
+  - name: barriers
+    position: [0, 0, 0]
+    reserve: 500
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }
+      - BarrierManager: { length: 3, health: 100, maxBarriers: 20, maxPermanent: 5, mapSize: 20, modelScale: [1.5, 0.6, 0.5], modelOffset: [0, 0.6, 0] }

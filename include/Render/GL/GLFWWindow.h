@@ -23,6 +23,7 @@ class GLFWWindow : public IWindow {
         int height() const override { return m_height - m_hiddenRows; }
 
         void apply(const WindowSettings& settings) override;
+        void lockCursor(bool lock) override;
 
         double time() const override;
         std::vector<std::unique_ptr<IInputDevice>> createInputDevices() override;
@@ -42,6 +43,7 @@ class GLFWWindow : public IWindow {
         int m_width  = 0;
         int m_height = 0;
         int m_hiddenRows = 0;   // above the top of the screen, see apply
+        bool m_cursorLocked = false;
 
         WindowMode m_mode = WindowMode::Windowed;
 

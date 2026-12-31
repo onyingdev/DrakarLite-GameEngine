@@ -13,6 +13,11 @@ glm::mat4 CameraComponent::view(const glm::mat4& world) const
 
 glm::mat4 CameraComponent::projection(float aspect) const
 {
+    if (orthographic) {
+        const float y = height * 0.5f;
+        const float x = y * aspect;
+        return glm::ortho(-x, x, -y, y, nearPlane, farPlane);
+    }
     return glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
 }
 

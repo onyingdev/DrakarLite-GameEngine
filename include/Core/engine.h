@@ -27,6 +27,13 @@ enum class PlayState { //for later
     Paused     ///< Frozen. No editing allowed.
 };
 
+// from the camera through the mouse, into the world. See Engine::mouseRay
+struct MouseRay {
+    bool      valid = false;        // false = the mouse isn't over the game's picture, or there is no camera
+    glm::vec3 from{0.0f};
+    glm::vec3 direction{0.0f};      // length 1
+};
+
 class Engine {
 public:
     Engine();
@@ -55,6 +62,11 @@ public:
     //   window.mode = WindowMode::Borderless;
     //   engine.setWindow(window);
     void setWindow(const WindowSettings& window);
+
+    // what the mouse points at, for example to use with raycast. Works with both kinds of camera
+    //   const MouseRay ray = Engine::instance().mouseRay();
+    //   if (ray.valid) hit = raycast(*world().live, ray.from, ray.direction);
+    MouseRay mouseRay() const;
 
 // ----------------- functions
 
@@ -100,7 +112,7 @@ private:
     float m_deltaTime      = 0.0f;
     float m_lastFrame      = 0.0f;
     bool  m_running        = true;
-    bool  m_cursorCaptured = true;
+    bool  m_cursorFree     = true;    // the user took the mouse back while playing. True at first: the game starts by itself, a click on it locks the mouse
 
     //managers
     FileManager                     m_files;   // first, the others load their files through it

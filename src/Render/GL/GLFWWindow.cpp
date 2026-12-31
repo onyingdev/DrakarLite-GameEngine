@@ -104,6 +104,18 @@ void GLFWWindow::apply(const WindowSettings& settings) {
 #endif
 }
 
+void GLFWWindow::lockCursor(bool lock) {
+    if (lock == m_cursorLocked) return;
+    m_cursorLocked = lock;
+    glfwSetInputMode(m_window, GLFW_CURSOR, lock ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+
+    // the mouse's own movement, without the speed-up the desktop adds. Only works while locked
+    if (glfwRawMouseMotionSupported()) glfwSetInputMode(m_window, GLFW_RAW_MOUSE_MOTION, lock ? GLFW_TRUE : GLFW_FALSE);
+
+    // the position can jump here, and that must not count as movement
+    if (m_mouse) glfwGetCursorPos(m_window, &m_mouse->lastX, &m_mouse->lastY);
+}
+
 std::vector<std::unique_ptr<IInputDevice>> GLFWWindow::createInputDevices() {
     auto mouse = std::make_unique<GLFWMouse>(m_window);
     m_mouse = mouse.get();

@@ -34,6 +34,12 @@ cmake -B build
 cmake --build build -j
 ```
 
+Release build (runs faster!):
+```powershell
+cmake -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release -j
+```
+
 Clean rebuild:
 ```powershell
 Remove-Item -Recurse -Force build
@@ -44,7 +50,6 @@ cmake --build build -j
 
 
 AI usage:
-This project also serves as a learning project, AI integration has been limited to:
 - Debugging
 - Partial code review
 - Language helper and assistance

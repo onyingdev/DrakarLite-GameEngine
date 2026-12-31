@@ -3,12 +3,13 @@
 #include <glad/glad.h>
 #include <vector>
 #include "Render/API/IModel.h"
+#include "Render/API/RenderSettings.h"
 #include "Render/Assets/ModelData.h"
 #include "Render/GL/GLMesh.h"
 
 class GLModel : public IModel {
     public:
-        explicit GLModel(const ModelData& data);
+        explicit GLModel(const ModelData& data, TextureFilter filter = TextureFilter::Trilinear);
         ~GLModel() override;
 
         GLModel(const GLModel&) = delete;
