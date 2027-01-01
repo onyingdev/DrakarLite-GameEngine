@@ -26,12 +26,12 @@ struct WaveManager : Script {
     }
 
     void start() override {
-        const EntityObjects* zombiePool   = findPool(world().active(), "zombies");
-        const EntityObjects* villagerPool = findPool(world().active(), "villagers");
+        const EntityObjects* zombiePool   = findPool(scene(), "zombies");
+        const EntityObjects* villagerPool = findPool(scene(), "villagers");
         if (zombiePool)   zombies   = zombiePool->getComponent<ZombieManager>();
         if (villagerPool) villagers = villagerPool->getComponent<VillagerManager>();
-        const EntityObjects* golemPool   = findPool(world().active(), "golems");
-        const EntityObjects* barrierPool = findPool(world().active(), "barriers");
+        const EntityObjects* golemPool   = findPool(scene(), "golems");
+        const EntityObjects* barrierPool = findPool(scene(), "barriers");
         if (golemPool)   golems   = golemPool->getComponent<GolemManager>();
         if (barrierPool) barriers = barrierPool->getComponent<BarrierManager>();
         if (!zombies || !villagers) std::cerr << "[WaveManager] the scene needs \"zombies\" with a ZombieManager and \"villagers\" with a VillagerManager\n";

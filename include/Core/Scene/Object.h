@@ -7,6 +7,7 @@
 #include "Core/Scene/Transform.h"
 
 struct Scene;   // the full type is in Scene.h, which needs this file first
+struct EntityObjects;
 
 // what GameObject and CanvasObject have in common.
 // Objects are always held by unique_ptr: they never move in memory, so a component can keep a pointer to its owner
@@ -17,6 +18,10 @@ struct Object {
     Scene* inScene = nullptr;       // the scene this object is in. Set by makeLive, so only while playing
 
     virtual ~Object() = default;
+
+    // null if it's another type. Scripts ask this thousands of times per frame, and dynamic_cast is slower
+    virtual GameObject*    asGameObject()    { return nullptr; }
+    virtual EntityObjects* asEntityObjects() { return nullptr; }
 
     // adds a new T and returns it, so its values can be set
     template<typename T>
@@ -54,6 +59,8 @@ struct GameObject : Object {
     // the object this one is placed under: its parent, or the object that holds its nested scene. Null at the top
     // set by makeLive, so only while playing: in the recipe a shared scene can sit under many objects at once
     GameObject* parent = nullptr;
+
+    GameObject* asGameObject() override { return this; }
 
     // where this object is in the world, parents included. Its position is glm::vec3(worldMatrix()[3])
     // needs parent, so only correct while playing

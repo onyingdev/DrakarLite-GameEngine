@@ -1,6 +1,7 @@
 #include "scripts/CubeSpawner.h"
 
 #include <cmath>
+#include <iostream>
 #include "Core/Scene/ComponentTypes.h"
 
 // the cubes fly around in this box, with the EntityObjects in the middle
@@ -28,10 +29,15 @@ void CubeSpawner::handOut(Entity cube) {
 }
 
 void CubeSpawner::start() {
+    if (!pool()) {
+        std::cerr << "[CubeSpawner] \"" << owner->name << "\" isn't an EntityObjects, it goes under entities: in the scene file\n";
+        return;
+    }
     for (int i = 0; i < count; i++) handOut(pool()->entities.create());
 }
 
 void CubeSpawner::tick(float /*dt*/) {
+    if (!pool()) return;
     Entities& entities = pool()->entities;
 
     if (input().pressed("MoreCubes"))

@@ -23,10 +23,10 @@ void GolemManager::fields(Fields& f) {
 
 void GolemManager::start() {
     if (!pool()) return;
-    zombies = findPool(world().active(), "zombies");
+    zombies = findPool(scene(), "zombies");
     if (!zombies) std::cerr << "[GolemManager] the scene has no entities called \"zombies\"\n";
 
-    const EntityObjects* barriers = findPool(world().active(), "barriers");
+    const EntityObjects* barriers = findPool(scene(), "barriers");
     if (barriers) builder = barriers->getComponent<BarrierManager>();
     reset();
 }

@@ -467,7 +467,7 @@ std::unique_ptr<EntityObjects> SceneFiles::readEntities(ryml::ConstNodeRef node,
 
 void SceneFiles::readShared(ryml::ConstNodeRef node, Object& object, const std::string& path, const std::string& where) {
     std::string file;
-    readValue(node, "scene", file, where);
+    if (!object.asEntityObjects()) readValue(node, "scene", file, where);   // those can't hold one
     if (!file.empty()) object.scene = loadScene(file, path);
     if (!file.empty() && !object.scene) complain(where, "left out \"" + file + "\"");
 

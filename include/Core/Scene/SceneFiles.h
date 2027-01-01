@@ -61,6 +61,6 @@ struct SceneFiles {
     std::unique_ptr<CanvasObject> readCanvas(c4::yml::ConstNodeRef node, const std::string& path);
     std::unique_ptr<EntityObjects> readEntities(c4::yml::ConstNodeRef node, const std::string& path);
 
-    // what every object type has: a nested scene and components
+    // what the object types share: components, and a nested scene except for EntityObjects
     void readShared(c4::yml::ConstNodeRef node, Object& object, const std::string& path, const std::string& where);
 };

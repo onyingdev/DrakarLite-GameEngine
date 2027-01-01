@@ -23,7 +23,7 @@ struct FollowScript : Script {
     }
 
     void tick(float dt) override {
-        if (!player) return;
+        if (!player || !object()) return;
         glm::vec3& position = object()->transform.position;
 
         glm::vec3 way = player->object()->transform.position - position;

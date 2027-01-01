@@ -26,9 +26,9 @@ void ZombieManager::fields(Fields& f) {
 
 void ZombieManager::start() {
     if (!pool()) return;
-    villagers = findPool(world().active(), "villagers");
-    golems    = findPool(world().active(), "golems");
-    const EntityObjects* barriers = findPool(world().active(), "barriers");
+    villagers = findPool(scene(), "villagers");
+    golems    = findPool(scene(), "golems");
+    const EntityObjects* barriers = findPool(scene(), "barriers");
     if (barriers) builder = barriers->getComponent<BarrierManager>();
     if (!villagers) std::cerr << "[ZombieManager] the scene has no entities called \"villagers\"\n";
 }

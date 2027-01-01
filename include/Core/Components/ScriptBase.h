@@ -14,11 +14,11 @@ struct ScriptBase : Component {
     }
 
     // the object it sits on, null on a CanvasObject or EntityObjects
-    GameObject* object() const { return dynamic_cast<GameObject*>(owner); }
+    GameObject* object() const { return owner->asGameObject(); }
 
     // the EntityObjects it sits on, to reach its entities. Null on the other object types
     //   pool()->entities.create();
-    EntityObjects* pool() const { return dynamic_cast<EntityObjects*>(owner); }
+    EntityObjects* pool() const { return owner->asEntityObjects(); }
 
     // the scene this script is in. object()->scene is the one its object holds
     Scene& scene() const { return *owner->inScene; }

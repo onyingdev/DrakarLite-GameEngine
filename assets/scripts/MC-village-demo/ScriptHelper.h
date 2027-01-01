@@ -78,7 +78,7 @@ inline glm::vec3 zigzagWay(Zigzag& zigzag, const glm::vec3& way, float maxAngle,
 }
 
 // the EntityObjects with this name in the scene file, or null
-//   EntityObjects* villagers = findPool(world().active(), "villagers");
+//   EntityObjects* villagers = findPool(scene(), "villagers");
 inline EntityObjects* findPool(const Scene& scene, const std::string& name) {
     for (const auto& pool : scene.entityObjects)
         if (pool->name == name) return pool.get();

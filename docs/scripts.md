@@ -29,6 +29,7 @@ classDiagram
         canRun()
         update(dt)
         object()
+        pool()
         scene()
         findScene(name)
         input()
@@ -63,7 +64,8 @@ classDiagram
 
 | Function | Returns |
 | --- | --- |
-| `object()` | The game object the script sits on. Null on a canvas object. |
+| `object()` | The game object the script sits on. Null on a canvas object or EntityObjects. |
+| `pool()` | The EntityObjects the script sits on, to reach its entities. Null on the other object types, so check it first. |
 | `scene()` | The scene the script is in. |
 | `findScene(name)` | The main scene or one nested in it, by name, or null. |
 | `input()` | The input manager. |

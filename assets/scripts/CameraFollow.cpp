@@ -23,7 +23,7 @@ struct CameraFollowScript : Script {
     }
 
     void tick(float dt) override {
-        if (!followed) return;
+        if (!followed || !object()) return;
         const glm::vec3 targetPosition = followed->transform.position;
         //std::cout << targetPosition.x << ", " << targetPosition.y << ", " << targetPosition.z << "\n";
 

@@ -20,6 +20,7 @@ struct CrowdSpawner : Script {
 
     // every frame, once for the whole crowd and not once per entity
     void tick(float /*dt*/) override {
+        if (!pool()) return;
         Entities& entities = pool()->entities;
         for (int i = 0; i < 1000; i++) {
             const Entity cube = entities.tryCreate();

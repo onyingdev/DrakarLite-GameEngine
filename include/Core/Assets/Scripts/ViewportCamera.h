@@ -18,6 +18,7 @@ struct ViewportCamera : EngineScript {
     bool canRun() const override { return !world().live; }
 
     void tick(float dt) override {
+        if (!object()) return;
         Transform3D& place = object()->transform;
 
         // no dt for the mouse: it already gives a distance, not a speed
