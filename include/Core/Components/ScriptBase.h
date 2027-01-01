@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/engine.h"
+#include "Core/Scene/Ref.h"
 
 // what both script types share
 struct ScriptBase : Component {

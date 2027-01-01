@@ -21,6 +21,7 @@ classDiagram
         fields(f)
         start()
         update(dt)
+        onDestroy()
         draw(world, shader)
     }
     class ScriptBase {
@@ -60,7 +61,8 @@ classDiagram
 | `canRun()` | Says whether the script may run. Usually you don't have to touch this one, but you can override the rule if needed, check ViewportCamera. |
 | `copy` | From `Component`. Each time we press Play the engine copies the scripts, so the game changes the copy and Stop can go back to the original. This is automatic, you never write or call it. |
 | `fields(f)` | From `Component`. Lists the values a scene or object file may set. The inspector shows the same list. Optional. |
-| `start()` | From `Component`. Runs once at the start of the script or at the start of the engine. Optional. |
+| `start()` | From `Component`. Runs once at the start of the script or at the start of the engine, or when its object is spawned. Optional. |
+| `onDestroy()` | From `Component`. Runs just before its object is deleted with `destroy()`, for example to play a sound. Not when the game stops. Optional. |
 
 | Function | Returns |
 | --- | --- |
@@ -94,3 +96,50 @@ if (Scene* garage = findScene("garage")) {
 All of them return the first match. If the same scene is placed twice, `findScene` always gives the first one.
 
 `scene()` is the scene the script is in. `object()->scene` is something else: the scene its object holds.
+
+## Creating and deleting objects
+
+| Call | What it does |
+| --- | --- |
+| `scene().spawn("assets/objects/bullet.gobj")` | Makes a new object from a file and returns it. Null if the file can't be loaded. |
+| `scene().spawn(*other)` | Makes a copy of another object, as it is right now. |
+| `object()->destroy()` | Deletes the object, with its children and nested scene. Works on any game object, not only the script's own. |
+
+```cpp
+// shoot
+if (GameObject* bullet = scene().spawn("assets/objects/bullet.gobj")) {
+    bullet->transform.position = object()->transform.position;
+}
+
+// the bullet's script: gone when it hits something
+void onTriggerEnter(HurtBoxComponent& other) override {
+    object()->destroy();
+}
+```
+
+Both wait until the end of the frame, so they are safe anywhere in a script:
+
+- A spawned object can be changed right away, but `find` only sees it after this frame. Its `start()` runs at the end of the frame, so it sees the values you set. Its first `tick` is in the next frame.
+- A destroyed object stays until the end of the frame, so it can still be updated or touched once more. Calling `destroy()` twice does no harm.
+- Stop throws away everything that was spawned, and brings back everything that was destroyed.
+
+This is only for game objects. Entities have their own `create` and `destroy`, in `pool()->entities`.
+
+### Remembering another object
+
+A normal pointer doesn't know when its object is deleted, and using it after that crashes. Use a `Ref` for everything you keep longer than one function. It becomes null by itself:
+
+```cpp
+struct TurretScript : Script {
+    Ref<GameObject> target;          // also works for components: Ref<PlayerScript>
+
+    void start() override { target = scene().find("player"); }
+
+    void tick(float dt) override {
+        if (!target) return;         // never found, or deleted
+        const glm::vec3 way = target->transform.position - object()->transform.position;
+    }
+};
+```
+
+A component on the script's own object is fine as a normal pointer, they are deleted together.

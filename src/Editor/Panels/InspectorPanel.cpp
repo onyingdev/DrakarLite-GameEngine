@@ -54,7 +54,7 @@ void InspectorPanel::drawComponents(Object& object) {
 }
 
 void InspectorPanel::draw() {
-    Object* object = editor->selected;
+    Object* object = editor->selected.get();
     if (!object) {
         ImGui::TextUnformatted("Nothing selected");
         return;

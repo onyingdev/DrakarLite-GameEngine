@@ -44,6 +44,7 @@ std::unique_ptr<GameObject> GameObject::makeLive(Scene* in) const
     // the copies belong to this one placement, so they can know what they are placed under
     for (const auto& child : live->children) child->parent = live.get();
     if (live->scene) {
+        live->scene->holder = live.get();
         for (const auto& object : live->scene->gameObjects) object->parent = live.get();
     }
     return live;

@@ -16,6 +16,7 @@ struct Object {
     std::vector<std::unique_ptr<Component>> components;
     std::shared_ptr<Scene> scene;   // nested scene, shared by everyone who points to it
     Scene* inScene = nullptr;       // the scene this object is in. Set by makeLive, so only while playing
+    std::shared_ptr<bool> life = std::make_shared<bool>(true);   // gone when the object is, see Ref.h
 
     virtual ~Object() = default;
 
@@ -69,6 +70,10 @@ struct GameObject : Object {
     std::unique_ptr<GameObject> makeLive(Scene* in = nullptr) const;   // a separate copy to play with, models stay shared
     void start();
     void update(float dt);
+
+    // deletes it at the end of this frame, with its children and its nested scene. Only while playing
+    void destroy() { destroyed = true; }
+    bool destroyed = false;
 
     // draws this object, its children and its nested scene. parentWorld = where the parent is in the world
     void draw(const glm::mat4& parentWorld, IShader& shader) const;

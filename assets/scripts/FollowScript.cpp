@@ -8,7 +8,7 @@ struct FollowScript : Script {
     std::string target;               // name of the object to follow, it needs a PlayerScript
     float speed    = 2.0f;
     float distance = 3.0f;            // stops this close
-    PlayerScript* player = nullptr;   // found in start, so it points to the playing copy and not to the recipe
+    Ref<PlayerScript> player;         // found in start, so it points to the playing copy and not to the recipe
 
     void fields(Fields& f) override {
         f.add("target", target);

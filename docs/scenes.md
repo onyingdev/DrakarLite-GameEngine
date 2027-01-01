@@ -34,6 +34,8 @@ Dotted arrows are drawing. A scene has no `draw`, so the engine goes through its
 | `update(dt)` | Updates every object. |
 | `makeLive()` | Returns a separate copy to play with, so Stop can go back to the original. |
 | `find(name)` | The first GameObject with that name, or null. Looks in children, but not in nested scenes or canvas objects. |
+| `spawn(file)` | Makes a new GameObject while playing. Check scripts.md |
+| `flush()` | Adds the spawned objects and deletes the destroyed ones. The world calls it at the end of every frame. |
 | `findScene(name)` | This scene or the first one nested in it with that name, or null. Check scripts.md |
 
 ## Saving

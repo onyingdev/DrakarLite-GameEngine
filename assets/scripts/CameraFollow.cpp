@@ -9,7 +9,7 @@ struct CameraFollowScript : Script {
     float speed    = 2.0f;
     float distance = 3.0f;            // stops this close
     float degreesPerPixel = 0.2f;     // how fast the mouse turns it
-    GameObject* followed = nullptr;   // found in start, so it points to the playing copy and not to the recipe
+    Ref<GameObject> followed;         // found in start, so it points to the playing copy and not to the recipe
 
     void fields(Fields& f) override {
         f.add("target", target);
