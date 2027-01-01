@@ -232,7 +232,7 @@ struct EntityObjects : Object {
     int reserve = 0;     // how many entities to make room for. The room itself is only made in makeLive
     Entities entities;   // only while playing, the recipe has none
 
-    std::unique_ptr<EntityObjects> makeLive() const;
+    std::unique_ptr<EntityObjects> makeLive(Scene* in = nullptr) const;
     void start();
     void update(float dt);   // the scripts, then moves and spins every entity
 

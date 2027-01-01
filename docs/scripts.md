@@ -29,7 +29,8 @@ classDiagram
         canRun()
         update(dt)
         object()
-        find(name)
+        scene()
+        findScene(name)
         input()
         world()
     }
@@ -63,21 +64,20 @@ classDiagram
 | Function | Returns |
 | --- | --- |
 | `object()` | The game object the script sits on. Null on a canvas object. |
-| `find(name)` | The first game object with that name in the main scene, or null. It always searches there, even if the script is in a nested scene or the tools scene. This will change, see Planned. |
+| `scene()` | The scene the script is in. |
+| `findScene(name)` | The main scene or one nested in it, by name, or null. |
 | `input()` | The input manager. |
 | `world()` | The world, to start, stop or pause the game. Future functions may add more complexity. |
 
 `update(dt)` is called by the engine and can't be overridden in a script. It calls `tick(dt)` when `enabled` is true and `canRun()` allows it. Set `enabled` to false to pause a single script.
 
-## Planned
-
-Not in the engine yet. `find(name)` will be removed from scripts, because its name doesn't say which scene it searches. These replace it:
+## Finding objects
 
 | Call | Searches |
 | --- | --- |
 | `scene().find("door")` | The scene the script is in. |
 | `findScene("garage")->find("door")` | Another scene, by name. `findScene` returns null if there is no scene with that name, so check it first. |
-| `world().active().find("door")` | The main scene, from anywhere. This one already works today. |
+| `world().active().find("door")` | The main scene, from anywhere. An `EngineScript` needs this one to reach the game, because its own scene is the tools scene. |
 
 ```cpp
 // an object in the script's own scene
@@ -89,6 +89,6 @@ if (Scene* garage = findScene("garage")) {
 }
 ```
 
-`scene()` is the scene the script is in. `object()->scene` is something else: the scene its object holds.
+All of them return the first match. If the same scene is placed twice, `findScene` always gives the first one.
 
-When `find` is removed, two scripts have to change: `FollowScript` to `scene().find(target)`, and `MouseTurn` to `world().active().find(target)`, because it turns an object in the game.
+`scene()` is the scene the script is in. `object()->scene` is something else: the scene its object holds.

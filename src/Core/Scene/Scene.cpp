@@ -4,9 +4,9 @@ std::shared_ptr<Scene> Scene::makeLive() const
 {
     auto live = std::make_shared<Scene>();
     live->name = name;
-    for (const auto& object : gameObjects)   live->gameObjects.push_back(object->makeLive());
-    for (const auto& object : canvasObjects) live->canvasObjects.push_back(object->makeLive());
-    for (const auto& object : entityObjects) live->entityObjects.push_back(object->makeLive());
+    for (const auto& object : gameObjects)   live->gameObjects.push_back(object->makeLive(live.get()));
+    for (const auto& object : canvasObjects) live->canvasObjects.push_back(object->makeLive(live.get()));
+    for (const auto& object : entityObjects) live->entityObjects.push_back(object->makeLive(live.get()));
     return live;
 }
 
@@ -37,4 +37,23 @@ static GameObject* findIn(const std::vector<std::unique_ptr<GameObject>>& object
 GameObject* Scene::find(const std::string& objectName) const
 {
     return findIn(gameObjects, objectName);
+}
+
+template<typename T>
+static Scene* findSceneIn(const std::vector<std::unique_ptr<T>>& objects, const std::string& sceneName)
+{
+    for (const auto& object : objects) {
+        if (object->scene) {
+            if (Scene* found = object->scene->findScene(sceneName)) return found;
+        }
+        if (Scene* found = findSceneIn(object->children, sceneName)) return found;
+    }
+    return nullptr;
+}
+
+Scene* Scene::findScene(const std::string& sceneName)
+{
+    if (name == sceneName) return this;
+    if (Scene* found = findSceneIn(gameObjects, sceneName)) return found;
+    return findSceneIn(canvasObjects, sceneName);
 }

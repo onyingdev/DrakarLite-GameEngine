@@ -14,6 +14,7 @@ struct Object {
     std::string name;
     std::vector<std::unique_ptr<Component>> components;
     std::shared_ptr<Scene> scene;   // nested scene, shared by everyone who points to it
+    Scene* inScene = nullptr;       // the scene this object is in. Set by makeLive, so only while playing
 
     virtual ~Object() = default;
 
@@ -58,7 +59,7 @@ struct GameObject : Object {
     // needs parent, so only correct while playing
     glm::mat4 worldMatrix() const;
 
-    std::unique_ptr<GameObject> makeLive() const;   // a separate copy to play with, models stay shared
+    std::unique_ptr<GameObject> makeLive(Scene* in = nullptr) const;   // a separate copy to play with, models stay shared
     void start();
     void update(float dt);
 
@@ -71,7 +72,7 @@ struct CanvasObject : Object {
     Transform2D transform;          // built in
     std::vector<std::unique_ptr<CanvasObject>> children;
 
-    std::unique_ptr<CanvasObject> makeLive() const;
+    std::unique_ptr<CanvasObject> makeLive(Scene* in = nullptr) const;
     void start();
     void update(float dt);
 };

@@ -4,10 +4,11 @@
 #include "Components/MeshComponent.h"
 #include "Core/GroundGrid.h"
 
-std::unique_ptr<EntityObjects> EntityObjects::makeLive() const
+std::unique_ptr<EntityObjects> EntityObjects::makeLive(Scene* in) const
 {
     auto live = std::make_unique<EntityObjects>();
     copyTo(*live);
+    live->inScene   = in;
     live->transform = transform;
     live->reserve   = reserve;
     live->entities.reserve(std::max(reserve, 0));

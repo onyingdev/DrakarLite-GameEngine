@@ -21,4 +21,7 @@ struct Scene {
     // doesn't look inside nested scenes: names repeat there, so go step by step
     // children from a .gobj file are only found while playing, before that they are shared and belong to nobody
     GameObject* find(const std::string& objectName) const;
+
+    // this scene or the first one nested in it with this name, or null
+    Scene* findScene(const std::string& sceneName);
 };

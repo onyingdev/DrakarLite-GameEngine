@@ -15,7 +15,7 @@ struct MouseTurn : EngineScript {
 
     void tick(float /*dt*/) override {
         // searched every frame: play and stop swap the object for another one
-        GameObject* found = find(target);
+        GameObject* found = world().active().find(target);
         if (!found) return;
 
         // no dt here: the mouse already gives a distance, not a speed

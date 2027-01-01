@@ -34,6 +34,7 @@ Dotted arrows are drawing. A scene has no `draw`, so the engine goes through its
 | `update(dt)` | Updates every object. |
 | `makeLive()` | Returns a separate copy to play with, so Stop can go back to the original. |
 | `find(name)` | The first GameObject with that name, or null. Looks in children, but not in nested scenes or canvas objects. |
+| `findScene(name)` | This scene or the first one nested in it with that name, or null. Check scripts.md |
 
 ## Saving
 
@@ -71,4 +72,3 @@ Not in the engine yet:
 | Load and unload a nested scene while playing | Changing levels, or loading areas as the player walks. |
 | Show, hide or pause one scene | Switching a layer off, or freezing one level. |
 | Layer order | See-through 2D sprites, where position `z` alone isn't reliable. |
-| `findScene(name)` | Reaching another level or layer from a script. Check scripts.md |
