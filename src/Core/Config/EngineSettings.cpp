@@ -24,6 +24,26 @@ static std::string text(ryml::csubstr s) {
     return s.len > 0 ? std::string(s.str, s.len) : "";
 }
 
+static bool readNumber(ryml::ConstNodeRef node, float& out) {
+    if (!node.has_val()) return false;
+    std::istringstream in(text(node.val()));
+    float number;
+    if (!(in >> number)) return false;
+    out = number;
+    return true;
+}
+
+// [x, y, z]
+static bool readVec3(ryml::ConstNodeRef node, glm::vec3& out) {
+    if (!node.is_seq() || node.num_children() != 3) return false;
+    glm::vec3 numbers;
+    int i = 0;
+    for (ryml::ConstNodeRef child : node.children())
+        if (!readNumber(child, numbers[i++])) return false;
+    out = numbers;
+    return true;
+}
+
 bool EngineSettings::load(FileManager& files, const std::string& path) {
     ryml::Tree tree;
     if (!loadYaml(files, path, tree)) return false;   // it already says why
@@ -112,6 +132,8 @@ bool EngineSettings::loadRender(FileManager& files, const std::string& path) {
         const std::string name  = text(line.key());
         const std::string value = line.has_val() ? text(line.val()) : "";
         const int number = std::atoi(value.c_str());   // 0 when it isn't a number
+        float decimal = 0.0f;
+        glm::vec3 numbers;
         bool good = false;
 
         if (name == "backend") {
@@ -126,15 +148,20 @@ bool EngineSettings::loadRender(FileManager& files, const std::string& path) {
         } else if (name == "renderHeight" && number > 0) {
             render.renderHeight = number;
             good = true;
-        } else if (name == "backgroundColor" && line.is_seq() && line.num_children() == 3) {
-            glm::vec3 color;
-            int i = 0;
+        } else if (name == "backgroundColor") {
+            good = readVec3(line, render.backgroundColor);
+        } else if (name == "sunDirection" && readVec3(line, numbers) && numbers != glm::vec3(0.0f)) {
+            render.sunDirection = numbers;
             good = true;
-            for (ryml::ConstNodeRef part : line.children()) {
-                std::istringstream in(part.has_val() ? text(part.val()) : "");
-                if (!(in >> color[i++])) good = false;
-            }
-            if (good) render.backgroundColor = color;
+        } else if (name == "ambient" && readNumber(line, decimal) && decimal >= 0.0f && decimal <= 1.0f) {
+            render.ambient = decimal;
+            good = true;
+        } else if (name == "gamma" && readNumber(line, decimal) && decimal > 0.0f) {
+            render.gamma = decimal;
+            good = true;
+        } else if (name == "faceCulling" && (value == "true" || value == "false")) {
+            render.faceCulling = value == "true";
+            good = true;
         } else if (name == "textureFilter") {
             for (int i = 0; i < 4; i++) {
                 if (value != filterNames[i]) continue;
@@ -155,6 +182,10 @@ bool EngineSettings::saveRender(FileManager& files, const std::string& path) con
         << "renderWidth: " << render.renderWidth << "     # the size the game is drawn at, then it's scaled to fit the window\n"
         << "renderHeight: " << render.renderHeight << "\n"
         << "backgroundColor: [" << render.backgroundColor.r << ", " << render.backgroundColor.g << ", " << render.backgroundColor.b << "]   # red, green and blue, 0 to 1\n"
+        << "sunDirection: [" << render.sunDirection.x << ", " << render.sunDirection.y << ", " << render.sunDirection.z << "]   # from the ground towards the sun\n"
+        << "ambient: " << render.ambient << "   # light in the shade, 0 to 1\n"
+        << "gamma: " << render.gamma << "   # 2.2 is right for most screens, higher is brighter\n"
+        << "faceCulling: " << (render.faceCulling ? "true" : "false") << "   # true skips the backs of triangles, except on double-sided models\n"
         << "textureFilter: " << filterNames[std::min((int)render.textureFilter, 3)] << "   # nearest (no filtering), linear, bilinear or trilinear\n";
     return files.write(path, out.str());
 }

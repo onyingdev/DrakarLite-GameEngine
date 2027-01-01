@@ -79,6 +79,7 @@ void Engine::init() {
     m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
 
     m_scenes.textureFilter = m_settings.render.textureFilter;   // before the first model is loaded
+    m_scenes.faceCulling   = m_settings.render.faceCulling;
     m_world.root = m_scenes.loadScene(m_settings.scene);
     auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
     if (!m_world.root) throw std::runtime_error("[Engine] can't start with " + m_settings.scene + ", see the messages above. Another one can be set in app/Config/settings.yaml");
@@ -148,6 +149,9 @@ void Engine::frame() {
     m_shader->use();
 
     m_shader->setInt("texture_diffuse", 0);
+    m_shader->setVec3("toLight", m_settings.render.sunDirection);
+    m_shader->setFloat("ambient", m_settings.render.ambient);
+    m_shader->setFloat("gamma", m_settings.render.gamma);
 
     // searched every frame, so there is no stored pointer to go bad when play stops
     // playing: the game's camera. Stopped: the editor's

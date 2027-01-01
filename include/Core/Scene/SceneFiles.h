@@ -27,6 +27,7 @@ struct SceneFiles {
     std::map<std::string, std::unique_ptr<IModel>> models;        // clear it before the window closes, they live on the graphics card
     std::set<std::string> loading;                                // files we are in the middle of, to notice one that contains itself
     TextureFilter textureFilter = TextureFilter::Trilinear;       // for the models loaded from now on. The engine sets it from the settings
+    bool faceCulling = false;                                     // the same
     std::map<std::string, SavedFile> saved;                       // by path, as they were at the last load or save
 
     explicit SceneFiles(FileManager& files);

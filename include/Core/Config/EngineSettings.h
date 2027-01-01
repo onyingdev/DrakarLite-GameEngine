@@ -91,7 +91,7 @@ struct EngineSettings {
     bool load(FileManager& files, const std::string& path);
     bool save(FileManager& files, const std::string& path) const;
 
-    // the same for render, in its own file: the backend, the size the game is drawn at, the background color and the texture filter
+    // the same for render, in its own file. Only what the engine really uses is in it
     //   settings.loadRender(files, "render/render.yaml");
     bool loadRender(FileManager& files, const std::string& path);
     bool saveRender(FileManager& files, const std::string& path) const;

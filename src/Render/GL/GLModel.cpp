@@ -1,6 +1,6 @@
 #include "Render/GL/GLmodel.h"
 
-GLModel::GLModel(const ModelData& data, TextureFilter filter)
+GLModel::GLModel(const ModelData& data, TextureFilter filter, bool faceCulling)
 {
     if (!data.valid) return;
 
@@ -67,6 +67,7 @@ GLModel::GLModel(const ModelData& data, TextureFilter filter)
         int texture = -1;
         if (!md.textureIndices.empty()) texture = md.textureIndices[0];
         m_meshTexture.push_back(texture);
+        m_meshCulling.push_back(faceCulling && !md.doubleSided);
     }
 }
 
@@ -77,8 +78,11 @@ GLModel::~GLModel()
     if (m_matrices) glDeleteBuffers(1, &m_matrices);
 }
 
-void GLModel::bindTexture(size_t mesh) const
+void GLModel::bindMaterial(size_t mesh) const
 {
+    if (m_meshCulling[mesh]) glEnable(GL_CULL_FACE);
+    else                     glDisable(GL_CULL_FACE);
+
     const int texture = m_meshTexture[mesh];
     if (texture >= 0 && texture < static_cast<int>(m_textures.size()))
         glBindTexture(GL_TEXTURE_2D, m_textures[texture]);
@@ -90,10 +94,11 @@ void GLModel::Draw() const
 {
     glActiveTexture(GL_TEXTURE0);
     for (size_t i = 0; i < m_meshes.size(); i++) {
-        bindTexture(i);
+        bindMaterial(i);
         m_meshes[i].Draw();
     }
     glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_CULL_FACE);
 }
 
 void GLModel::DrawInstanced(const std::vector<glm::mat4>& matrices) const
@@ -105,8 +110,9 @@ void GLModel::DrawInstanced(const std::vector<glm::mat4>& matrices) const
 
     glActiveTexture(GL_TEXTURE0);
     for (size_t i = 0; i < m_meshes.size(); i++) {
-        bindTexture(i);
+        bindMaterial(i);
         m_meshes[i].DrawInstanced(static_cast<GLsizei>(matrices.size()));
     }
     glBindTexture(GL_TEXTURE_2D, 0);
+    glDisable(GL_CULL_FACE);
 }

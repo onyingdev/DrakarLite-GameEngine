@@ -182,6 +182,12 @@ ModelData Load(FileManager& files, const std::string& path)
                     out.indices.push_back(static_cast<unsigned int>(i));
             }
 
+            // mirrored parts come out inside out, and face culling would hide the wrong side
+            if (glm::determinant(glm::mat3(xf)) < 0.0f) {
+                for (size_t i = 0; i + 2 < out.indices.size(); i += 3)
+                    std::swap(out.indices[i + 1], out.indices[i + 2]);
+            }
+
             if (prim.material >= 0) {
                 const tinygltf::Material& mat = gltf.materials[prim.material];
                 const std::vector<double>& factor = mat.pbrMetallicRoughness.baseColorFactor;

@@ -3,4 +3,8 @@ backend: opengl   # only opengl for now
 renderWidth: 1920    
 renderHeight: 1080
 backgroundColor: [0.2, 0.3, 0.3]   #from 0 to 1
+sunDirection: [0.4, 1, 0.6] 
+ambient: 0.35   #  0 to 1
+gamma: 2.2   # 2.2 is right for most screens
+faceCulling: false   
 textureFilter: nearest   # nearest (no filtering), linear, bilinear or trilinear

@@ -119,8 +119,10 @@ struct RenderSettings {
     // `ambient` overrides it, so per-scene art direction still wins; most scenes author none and get this.
     bool         editorAmbient      = true;
     glm::vec3    editorAmbientColor = glm::vec3(0.10f);
-    bool         faceCulling  = false;            // Back-face culling for LIT 3D mesh geometry only. Off by default
-    float        gamma        = 2.2f;             // present-pass output gamma exponent (sRGB ~2.2)
+    bool         faceCulling  = false;            // Skips the backs of triangles, except on doubleSided materials. Off by default
+    float        gamma        = 2.2f;             // output gamma exponent (sRGB ~2.2), applied in basic.fs
+    glm::vec3    sunDirection = glm::vec3(0.4f, 1.0f, 0.6f);   // from the ground towards the sun, any length
+    float        ambient      = 0.35f;            // light in the shade, 0 to 1
     TonemapMode  tonemap      = TonemapMode::ACES; // HDR->LDR operator before the gamma encode
     float        exposure     = 1.0f;             // linear exposure multiplier applied before tonemapping
     // Selection outline for 3D meshes. true = screen-space mask dilate (outline.vs/.fs) — uniform ring width
