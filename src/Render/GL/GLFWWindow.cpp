@@ -14,6 +14,7 @@ GLFWWindow::GLFWWindow(const WindowSettings& settings) {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, settings.glMajor);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, settings.glMinor);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_RESIZABLE, settings.resize == ResizeMode::Locked ? GLFW_FALSE : GLFW_TRUE);
 
     m_window = glfwCreateWindow(settings.width, settings.height, settings.title.c_str(), nullptr, nullptr);
     if (!m_window) {
@@ -22,6 +23,7 @@ GLFWWindow::GLFWWindow(const WindowSettings& settings) {
     }
 
     glfwMakeContextCurrent(m_window);
+    if (settings.resize == ResizeMode::KeepAspect) glfwSetWindowAspectRatio(m_window, settings.width, settings.height);
 
     // the real size can differ from the request (display scaling), and GLFW never reports the first size
     glfwGetFramebufferSize(m_window, &m_width, &m_height);
@@ -53,13 +55,17 @@ void GLFWWindow::apply(const WindowSettings& settings) {
         if (glfwGetWindowAttrib(m_window, GLFW_MAXIMIZED)) glfwRestoreWindow(m_window);
         glfwGetWindowPos(m_window, &m_normalX, &m_normalY);
         glfwGetWindowSize(m_window, &m_normalWidth, &m_normalHeight);
+        glfwSetWindowAspectRatio(m_window, GLFW_DONT_CARE, GLFW_DONT_CARE);   // the screen can have another shape
     } else {
         m_hiddenRows = 0;
         glfwSetWindowAttrib(m_window, GLFW_DECORATED, GLFW_TRUE);
         glfwSetWindowMonitor(m_window, nullptr, m_normalX, m_normalY, m_normalWidth, m_normalHeight, 0);
     }
     m_mode = WindowMode::Windowed;
-    if (settings.mode == WindowMode::Windowed) return;
+    if (settings.mode == WindowMode::Windowed) {
+        if (settings.resize == ResizeMode::KeepAspect) glfwSetWindowAspectRatio(m_window, settings.width, settings.height);
+        return;
+    }
 
     // the monitor under the middle of the window. On Wayland a program can't know where its window is, so it can be the wrong one
     const int middleX = m_normalX + m_normalWidth / 2;

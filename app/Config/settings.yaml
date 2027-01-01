@@ -1,9 +1,9 @@
 # written by the engine when a setting changes, so your own comments here get lost
 scene: assets/scenes/demos/MC-village-demo.scn   # the one the engine starts with
 window:
+  title: 'DrakarEngine OpenGL'
   mode: borderless   # windowed, fullscreen or borderless
   width: 1920     # the normal window, and the resolution in fullscreen
   height: 1080
+  resize: free   # dragging its edges: free, locked or keepAspect (the shape of width and height). Needs a restart
   vsync: false
-render:
-  textureFilter: nearest   # nearest (no filtering), linear, bilinear or trilinear. Needs a restart

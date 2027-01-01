@@ -1,0 +1,6 @@
+# read when the engine starts, so changes need a restart
+backend: opengl   # only opengl for now
+renderWidth: 1920    
+renderHeight: 1080
+backgroundColor: [0.2, 0.3, 0.3]   #from 0 to 1
+textureFilter: nearest   # nearest (no filtering), linear, bilinear or trilinear

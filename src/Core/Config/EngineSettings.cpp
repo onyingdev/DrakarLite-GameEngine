@@ -11,6 +11,12 @@
 // how the file writes each WindowMode, in the same order
 static const std::string modeNames[] = { "windowed", "fullscreen", "borderless" };
 
+// how the file writes each ResizeMode, in the same order
+static const std::string resizeNames[] = { "free", "locked", "keepAspect" };
+
+// how the file writes each RenderBackend, in the same order
+static const std::string backendNames[] = { "opengl" };
+
 // how the file writes each TextureFilter, in the same order. Anisotropic isn't built yet, so it can't be chosen
 static const std::string filterNames[] = { "nearest", "linear", "bilinear", "trilinear" };
 
@@ -40,7 +46,10 @@ bool EngineSettings::load(FileManager& files, const std::string& path) {
         const int number = std::atoi(value.c_str());   // 0 when it isn't a number
         bool good = false;
 
-        if (name == "mode") {
+        if (name == "title" && !value.empty()) {
+            window.title = value;
+            good = true;
+        } else if (name == "mode") {
             for (int i = 0; i < 3; i++) {
                 if (value != modeNames[i]) continue;
                 window.mode = (WindowMode)i;
@@ -52,6 +61,12 @@ bool EngineSettings::load(FileManager& files, const std::string& path) {
         } else if (name == "height" && number > 0) {
             window.height = number;
             good = true;
+        } else if (name == "resize") {
+            for (int i = 0; i < 3; i++) {
+                if (value != resizeNames[i]) continue;
+                window.resize = (ResizeMode)i;
+                good = true;
+            }
         } else if (name == "vsync" && (value == "true" || value == "false")) {
             window.vsync = value == "true";
             good = true;
@@ -59,37 +74,87 @@ bool EngineSettings::load(FileManager& files, const std::string& path) {
 
         if (!good) std::cerr << "[Settings] " << path << ": can't use \"" << name << ": " << value << "\"\n";
     }
-
-    if (root.has_child("render") && root["render"].is_map()) {   // without it, the defaults stay
-        for (ryml::ConstNodeRef line : root["render"].children()) {
-            const std::string name  = text(line.key());
-            const std::string value = line.has_val() ? text(line.val()) : "";
-            bool good = false;
-
-            if (name == "textureFilter") {
-                for (int i = 0; i < 4; i++) {
-                    if (value != filterNames[i]) continue;
-                    render.textureFilter = (TextureFilter)i;
-                    good = true;
-                }
-            }
-
-            if (!good) std::cerr << "[Settings] " << path << ": can't use \"" << name << ": " << value << "\"\n";
-        }
-    }
     return true;
 }
 
 bool EngineSettings::save(FileManager& files, const std::string& path) const {
+    // in quotes, so a title can have : or # in it. Inside them, ' is written twice
+    std::string title;
+    for (char letter : window.title) {
+        title += letter;
+        if (letter == '\'') title += letter;
+    }
+
     std::ostringstream out;
     out << "# written by the engine when a setting changes, so your own comments here get lost\n"
         << "scene: " << scene << "   # the one the engine starts with\n"
         << "window:\n"
+        << "  title: '" << title << "'\n"
         << "  mode: " << modeNames[(int)window.mode] << "   # windowed, fullscreen or borderless\n"
         << "  width: " << window.width << "     # the normal window, and the resolution in fullscreen\n"
         << "  height: " << window.height << "\n"
-        << "  vsync: " << (window.vsync ? "true" : "false") << "\n"
-        << "render:\n"
-        << "  textureFilter: " << filterNames[std::min((int)render.textureFilter, 3)] << "   # nearest (no filtering), linear, bilinear or trilinear. Needs a restart\n";
+        << "  resize: " << resizeNames[(int)window.resize] << "   # dragging its edges: free, locked or keepAspect (the shape of width and height). Needs a restart\n"
+        << "  vsync: " << (window.vsync ? "true" : "false") << "\n";
+    return files.write(path, out.str());
+}
+
+bool EngineSettings::loadRender(FileManager& files, const std::string& path) {
+    ryml::Tree tree;
+    if (!loadYaml(files, path, tree)) return false;
+
+    ryml::ConstNodeRef root = tree.crootref();
+    if (!root.is_map()) {
+        std::cerr << "[Settings] " << path << ": expected lines like \"renderWidth: 1920\"\n";
+        return false;
+    }
+
+    for (ryml::ConstNodeRef line : root.children()) {
+        const std::string name  = text(line.key());
+        const std::string value = line.has_val() ? text(line.val()) : "";
+        const int number = std::atoi(value.c_str());   // 0 when it isn't a number
+        bool good = false;
+
+        if (name == "backend") {
+            for (int i = 0; i < 1; i++) {
+                if (value != backendNames[i]) continue;
+                backend = (RenderBackend)i;
+                good = true;
+            }
+        } else if (name == "renderWidth" && number > 0) {
+            render.renderWidth = number;
+            good = true;
+        } else if (name == "renderHeight" && number > 0) {
+            render.renderHeight = number;
+            good = true;
+        } else if (name == "backgroundColor" && line.is_seq() && line.num_children() == 3) {
+            glm::vec3 color;
+            int i = 0;
+            good = true;
+            for (ryml::ConstNodeRef part : line.children()) {
+                std::istringstream in(part.has_val() ? text(part.val()) : "");
+                if (!(in >> color[i++])) good = false;
+            }
+            if (good) render.backgroundColor = color;
+        } else if (name == "textureFilter") {
+            for (int i = 0; i < 4; i++) {
+                if (value != filterNames[i]) continue;
+                render.textureFilter = (TextureFilter)i;
+                good = true;
+            }
+        }
+
+        if (!good) std::cerr << "[Settings] " << path << ": can't use \"" << name << ": " << value << "\"\n";
+    }
+    return true;
+}
+
+bool EngineSettings::saveRender(FileManager& files, const std::string& path) const {
+    std::ostringstream out;
+    out << "# read when the engine starts, so changes need a restart\n"
+        << "backend: " << backendNames[(int)backend] << "   # only opengl for now\n"
+        << "renderWidth: " << render.renderWidth << "     # the size the game is drawn at, then it's scaled to fit the window\n"
+        << "renderHeight: " << render.renderHeight << "\n"
+        << "backgroundColor: [" << render.backgroundColor.r << ", " << render.backgroundColor.g << ", " << render.backgroundColor.b << "]   # red, green and blue, 0 to 1\n"
+        << "textureFilter: " << filterNames[std::min((int)render.textureFilter, 3)] << "   # nearest (no filtering), linear, bilinear or trilinear\n";
     return files.write(path, out.str());
 }

@@ -103,7 +103,6 @@ struct RenderSettings {
     RenderPath   renderPath   = RenderPath::Forward;   // Forward | Deferred; see RenderPath above
     AntiAliasing aa           = AntiAliasing::MSAA;
     int          msaaSamples  = 2;                // only used when aa == MSAA (2, 4, 8, ...)
-    bool         vsync        = false;            // applied by the Window/context, not the renderer
     bool         debugColliders = false;          // draw collider/hurtbox wireframes (initial state; toggled at runtime)
     // Editor light gizmos: a wireframe per light showing its reach and shape — a sphere at a point light's
     // falloff radius, a cone at a spot's outer angle, a sun and arrow for the directional. Drawn from the
@@ -180,7 +179,7 @@ struct RenderSettings {
     float        spotShadowBias       = 0.0015f;
     float        spotShadowNormalBias = 0.0035f;
     SkyboxSettings skybox;                        // environment cubemap (background; IBL source later)
-    glm::vec4 backgroundColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    glm::vec3 backgroundColor = glm::vec3(0.2f, 0.3f, 0.3f);
     // Editor camera gizmos: a wireframe camera (body, lens, short view frustum) at each scene camera, which is
     // also what makes a camera clickable in the viewport. Edit mode only.
     bool         cameraGizmos     = true;

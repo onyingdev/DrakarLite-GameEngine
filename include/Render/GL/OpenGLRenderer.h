@@ -30,6 +30,7 @@ class OpenGLRenderer : public IRenderer {
         // internal resolution: the picture is drawn at this size, then scaled onto the window or the Game panel
         int m_renderWidth  = 0;
         int m_renderHeight = 0;
+        glm::vec3 m_backgroundColor = glm::vec3(0.0f);
         unsigned int m_fbo          = 0;
         unsigned int m_colorTexture = 0;
         unsigned int m_depthBuffer  = 0;

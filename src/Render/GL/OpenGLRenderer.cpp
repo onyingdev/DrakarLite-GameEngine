@@ -32,6 +32,7 @@ void OpenGLRenderer::init(const RendererCreateInfo& info) {
     // offscreen target at the internal resolution
     m_renderWidth  = std::max(1, info.render.renderWidth);
     m_renderHeight = std::max(1, info.render.renderHeight);
+    m_backgroundColor = info.render.backgroundColor;
 
     glGenFramebuffers(1, &m_fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
@@ -62,7 +63,7 @@ void OpenGLRenderer::onResize(int framebufferWidth, int framebufferHeight) {
 void OpenGLRenderer::beginScene() {
     glBindFramebuffer(GL_FRAMEBUFFER, m_fbo); // draw offscreen, not on the window
     glViewport(0, 0, m_renderWidth, m_renderHeight);
-    glClearColor(0.2f, 0.3f, 0.3f, 1.0f); //TODO: get from settings
+    glClearColor(m_backgroundColor.r, m_backgroundColor.g, m_backgroundColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 }
 

@@ -43,11 +43,14 @@ void Engine::init() {
     // before anything loads a file. Later mods are added after it, so theirs win
     m_files.addSource("assets", "assets", true);
     m_files.addSource("config", "app/Config", true);
+    m_files.addSource("render", "app/Render", true);
     m_files.scan();
 
-    // the first start has no settings file yet, so it makes one with the defaults
+    // the first start has no settings files yet, so it makes them with the defaults
     if (m_files.exists("config/settings.yaml")) m_settings.load(m_files, "config/settings.yaml");
     else                                        m_settings.save(m_files, "config/settings.yaml");
+    if (m_files.exists("render/render.yaml")) m_settings.loadRender(m_files, "render/render.yaml");
+    else                                      m_settings.saveRender(m_files, "render/render.yaml");
 
     //build window
     
@@ -141,7 +144,7 @@ void Engine::frame() {
     if (lockCursor) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     else            ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 
-    m_renderer->beginScene();    // clear to the teal colour
+    m_renderer->beginScene();    // clear to the background color
     m_shader->use();
 
     m_shader->setInt("texture_diffuse", 0);
