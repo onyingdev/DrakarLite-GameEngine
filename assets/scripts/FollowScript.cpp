@@ -17,7 +17,7 @@ struct FollowScript : Script {
     }
 
     void start() override {
-        GameObject* found = find(target);
+        GameObject* found = scene().find(target);
         if (found) player = found->getComponent<PlayerScript>();
         if (!player) std::cerr << "[FollowScript] no object called \"" << target << "\" with a PlayerScript\n";
     }

@@ -18,7 +18,7 @@ struct CameraFollowScript : Script {
     }
 
     void start() override {
-        followed = find(target);
+        followed = scene().find(target);
         if (!followed) std::cerr << "[CameraFollow] no object called \"" << target << "\"\n";
     }
 
