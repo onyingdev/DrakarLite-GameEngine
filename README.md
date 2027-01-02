@@ -12,9 +12,9 @@ Features (planned same as Drakar Engine):
 - Clustered shading
 - Modular Graphics API layer OK
 - Modular Physics API layer
-- Basic ImGUI for UI
-- Simple Virtual File System (less complex than the original)
-- Data Driven Objects
+- Basic ImGUI for UI OK
+- Simple Virtual File System
+- Data Driven Objects OK
 
 Graphics:
 - Image based lighting
@@ -22,11 +22,11 @@ Graphics:
 
 Other features (notes):
 - 2D renderer
-- Editor UI
+- Editor UI OK
 - AssetManager and TextureManager
-- VFS (filemanager)
-- Sound and Physics (FMOD, FracturePhysics Engine)
-- Runtime compilation
+- VFS (filemanager) 
+- Sound and Physics (FMOD, Physics Engine)
+- Runtime compilation 
 
 Compilation, execute on root:
 ```powershell
