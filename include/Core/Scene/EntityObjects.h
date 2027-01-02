@@ -160,7 +160,11 @@ struct Entities {
 
     // null if it has none. Don't keep the pointer: the next add or remove can move the data
     template<typename T>
-    T* get(Entity entity) { return alive(entity) ? data<T>().find(entity.index) : nullptr; }
+    T* get(Entity entity) {
+        const auto found = lists.find(std::type_index(typeid(T)));   // not data<T>(): that one makes the list, not safe in eachParallel
+        if (found == lists.end() || !alive(entity)) return nullptr;
+        return static_cast<DataList<T>&>(*found->second).find(entity.index);
+    }
 
     // calls the function for every entity that is awake and has all these types. Fastest with the rarest type first
     //   entities.each<Velocity, Place>([&](Entity entity, Velocity& velocity, Place& place) { ... });
@@ -232,7 +236,9 @@ struct EntityObjects : Object {
     int reserve = 0;     // how many entities to make room for. The room itself is only made in makeLive
     Entities entities;   // only while playing, the recipe has none
 
-    std::unique_ptr<EntityObjects> makeLive() const;
+    EntityObjects* asEntityObjects() override { return this; }
+
+    std::unique_ptr<EntityObjects> makeLive(Scene* in = nullptr) const;
     void start();
     void update(float dt);   // the scripts, then moves and spins every entity
 

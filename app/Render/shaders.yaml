@@ -1,0 +1,10 @@
+# complete shaders, by name. A material picks one with "shader: hologram", without that line it uses lit
+# vertex and fragment are needed, geometry is optional
+lit:
+  vertex: assets/shaders/basic.vs
+  fragment: assets/shaders/basic.fs
+
+hologram:
+  vertex: assets/shaders/hologram.vs
+  geometry: assets/shaders/hologram.gs
+  fragment: assets/shaders/hologram.fs

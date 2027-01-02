@@ -8,7 +8,7 @@
 //   - HurtBox: { shape: sphere, radius: 1.5 }
 // both objects need one, and both are told. A script on the same object only has to override what it needs:
 //   void onTriggerEnter(HurtBoxComponent& other) override { ... other.owner ... }
-// don't delete objects in there, the others still have to be told
+// to delete an object in there use destroy(), that waits until everyone is told
 struct HurtBoxComponent : ShapeComponent {
     // the layers it looks for, -1 = everything. Two boxes only notice each other when both look for the other
     int mask = -1;

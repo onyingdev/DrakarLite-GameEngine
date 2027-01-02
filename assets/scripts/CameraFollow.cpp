@@ -9,7 +9,7 @@ struct CameraFollowScript : Script {
     float speed    = 2.0f;
     float distance = 3.0f;            // stops this close
     float degreesPerPixel = 0.2f;     // how fast the mouse turns it
-    GameObject* followed = nullptr;   // found in start, so it points to the playing copy and not to the recipe
+    Ref<GameObject> followed;         // found in start, so it points to the playing copy and not to the recipe
 
     void fields(Fields& f) override {
         f.add("target", target);
@@ -18,12 +18,12 @@ struct CameraFollowScript : Script {
     }
 
     void start() override {
-        followed = find(target);
+        followed = scene().find(target);
         if (!followed) std::cerr << "[CameraFollow] no object called \"" << target << "\"\n";
     }
 
     void tick(float dt) override {
-        if (!followed) return;
+        if (!followed || !object()) return;
         const glm::vec3 targetPosition = followed->transform.position;
         //std::cout << targetPosition.x << ", " << targetPosition.y << ", " << targetPosition.z << "\n";
 

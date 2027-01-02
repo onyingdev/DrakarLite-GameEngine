@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/engine.h"
+#include "Core/Scene/Ref.h"
 
 // what both script types share
 struct ScriptBase : Component {
@@ -14,14 +15,17 @@ struct ScriptBase : Component {
     }
 
     // the object it sits on, null on a CanvasObject or EntityObjects
-    GameObject* object() const { return dynamic_cast<GameObject*>(owner); }
+    GameObject* object() const { return owner->asGameObject(); }
 
     // the EntityObjects it sits on, to reach its entities. Null on the other object types
     //   pool()->entities.create();
-    EntityObjects* pool() const { return dynamic_cast<EntityObjects*>(owner); }
+    EntityObjects* pool() const { return owner->asEntityObjects(); }
 
-    // an object of the scene being played, by name. Null if there is none
-    GameObject* find(const std::string& name) const { return world().active().find(name); }
+    // the scene this script is in. object()->scene is the one its object holds
+    Scene& scene() const { return *owner->inScene; }
+
+    // the main scene or one nested in it, by name. Null if there is none
+    Scene* findScene(const std::string& name) const { return world().active().findScene(name); }
 
     // shortcuts, so a script doesn't have to spell out the engine every time
     InputManager& input() const { return Engine::instance().input(); }

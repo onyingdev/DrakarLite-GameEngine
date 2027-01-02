@@ -324,7 +324,7 @@ void testSceneFiles() {
     std::cout << "components that registered themselves:";
     for (const auto& [name, make] : allComponents().makers) std::cout << " " << name;
     std::cout << "\n";
-    check("the engine's components are in the list", allComponents().makers.contains("Spin") && allComponents().makers.contains("PlayControls"));
+    check("the engine's components are in the list", allComponents().makers.contains("Spin") && allComponents().makers.contains("ViewportCamera"));
     check("the game's scripts too", allComponents().makers.contains("Player") && allComponents().makers.contains("Follow"));
 
     files.write("test/car.gobj", R"(

@@ -44,12 +44,18 @@ struct World {
             if (old) play();
         }
 
-        if (tools) tools->update(dt);   // first, so it can start or stop the game safely
-        if (live)  live->update(paused ? 0.0f : dt);
-        if (live && !paused) {   // last, when everything has moved
-            updateRaycasts(*live);
-            updateHurtBoxes(*live);
+        if (tools) {   // first, so it can start or stop the game safely
+            tools->update(dt);
+            tools->flush();
         }
+
+        const std::shared_ptr<Scene> playing = live;   // kept until the end, so a script can call stop or play without deleting itself
+        if (playing) playing->update(paused ? 0.0f : dt);
+        if (playing && playing == live && !paused) {   // last, when everything has moved
+            updateRaycasts(*playing);
+            updateHurtBoxes(*playing);
+        }
+        if (playing && playing == live) playing->flush();
     }
 
     // what to draw right now

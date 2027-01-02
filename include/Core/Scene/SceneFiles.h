@@ -7,12 +7,11 @@
 #include "Core/FileManager.h"
 #include "Core/Scene/Scene.h"
 #include "Render/API/IModel.h"
+#include "Render/API/Material.h"
 #include "Render/API/RenderSettings.h"
 
-// rapidyaml's types, only named here. SceneFiles.cpp is the only file that includes it
 namespace c4::yml { class ConstNodeRef; class Tree; }
 
-// one loaded file, to know at saving if something changed
 struct SavedFile {
     std::string disk;      // the text in the file. Different later = someone else changed it
     std::string written;   // what we would write for it. Different later = changed in the editor
@@ -25,8 +24,10 @@ struct SceneFiles {
     std::map<std::string, std::shared_ptr<GameObject>> objects;   // everything loaded so far, by path
     std::map<std::string, std::shared_ptr<Scene>> scenes;
     std::map<std::string, std::unique_ptr<IModel>> models;        // clear it before the window closes, they live on the graphics card
-    std::set<std::string> loading;                                // files we are in the middle of, to notice one that contains itself
+    Materials materials;                                          // the .mat files and their shaders. Clear it too
+    std::set<std::string> loading;
     TextureFilter textureFilter = TextureFilter::Trilinear;       // for the models loaded from now on. The engine sets it from the settings
+    bool faceCulling = false;                                     // the same
     std::map<std::string, SavedFile> saved;                       // by path, as they were at the last load or save
 
     explicit SceneFiles(FileManager& files);
@@ -61,6 +62,6 @@ struct SceneFiles {
     std::unique_ptr<CanvasObject> readCanvas(c4::yml::ConstNodeRef node, const std::string& path);
     std::unique_ptr<EntityObjects> readEntities(c4::yml::ConstNodeRef node, const std::string& path);
 
-    // what every object type has: a nested scene and components
+    // what the object types share: components, and a nested scene except for EntityObjects
     void readShared(c4::yml::ConstNodeRef node, Object& object, const std::string& path, const std::string& where);
 };

@@ -18,6 +18,7 @@ void ZombieManager::fields(Fields& f) {
     f.add("hitsPerSecond", hitsPerSecond);
     f.add("knockback", knockback);
     f.add("roamRadius", roamRadius);
+    f.add("roamStep", roamStep);
     f.add("detour", detour);
     f.add("jamTime", jamTime);
     f.add("breakReach", breakReach);
@@ -26,9 +27,9 @@ void ZombieManager::fields(Fields& f) {
 
 void ZombieManager::start() {
     if (!pool()) return;
-    villagers = findPool(world().active(), "villagers");
-    golems    = findPool(world().active(), "golems");
-    const EntityObjects* barriers = findPool(world().active(), "barriers");
+    villagers = findPool(scene(), "villagers");
+    golems    = findPool(scene(), "golems");
+    const EntityObjects* barriers = findPool(scene(), "barriers");
     if (barriers) builder = barriers->getComponent<BarrierManager>();
     if (!villagers) std::cerr << "[ZombieManager] the scene has no entities called \"villagers\"\n";
 }
@@ -55,7 +56,7 @@ void ZombieManager::spawn(int amount) {
         entities.add(zombie, newHealth(health));
         entities.add(zombie, Knockback{});
         entities.add(zombie, Zombie{});
-        entities.add(zombie, newRoaming(glm::vec3(0.0f), roamRadius));
+        entities.add(zombie, Roaming{});
         entities.add(zombie, newPath(builder, *pool(), detour));
     }
 }
@@ -103,9 +104,16 @@ void ZombieManager::tick(float dt) {
             zombie.lookTime = lookEvery * randomBetween(0.5f, 1.5f);   // random, so they don't all look in the same frame
         }
         if (!zombie.targetPool) {
-            roam(roaming, place, path, glm::vec3(0.0f), roamRadius, searchSpeed, dt);
+            // to a spot close to itself, not to the center: then the horde spreads out. Only when it's too far away it goes back
+            const bool tooFar      = groundDistance(place.position, glm::vec3(0.0f)) > roamRadius;
+            const glm::vec3 center = tooFar ? glm::vec3(0.0f) : place.position;
+            const float radius     = tooFar ? roamRadius : roamStep;
+            if (!zombie.roams) roaming = newRoaming(center, radius);   // it just lost its target, so start from here
+            zombie.roams = true;
+            roam(roaming, place, path, center, radius, searchSpeed, dt);
             return;
         }
+        zombie.roams = false;
 
         const Place* other = zombie.targetPool->entities.get<Place>(zombie.target);
         Health* victim     = zombie.targetPool->entities.get<Health>(zombie.target);

@@ -103,7 +103,6 @@ struct RenderSettings {
     RenderPath   renderPath   = RenderPath::Forward;   // Forward | Deferred; see RenderPath above
     AntiAliasing aa           = AntiAliasing::MSAA;
     int          msaaSamples  = 2;                // only used when aa == MSAA (2, 4, 8, ...)
-    bool         vsync        = false;            // applied by the Window/context, not the renderer
     bool         debugColliders = false;          // draw collider/hurtbox wireframes (initial state; toggled at runtime)
     // Editor light gizmos: a wireframe per light showing its reach and shape — a sphere at a point light's
     // falloff radius, a cone at a spot's outer angle, a sun and arrow for the directional. Drawn from the
@@ -120,8 +119,10 @@ struct RenderSettings {
     // `ambient` overrides it, so per-scene art direction still wins; most scenes author none and get this.
     bool         editorAmbient      = true;
     glm::vec3    editorAmbientColor = glm::vec3(0.10f);
-    bool         faceCulling  = false;            // Back-face culling for LIT 3D mesh geometry only. Off by default
-    float        gamma        = 2.2f;             // present-pass output gamma exponent (sRGB ~2.2)
+    bool         faceCulling  = false;            // Skips the backs of triangles, except on doubleSided materials. Off by default
+    float        gamma        = 2.2f;             // output gamma exponent (sRGB ~2.2), applied in the shaders
+    glm::vec3    sunDirection = glm::vec3(0.4f, 1.0f, 0.6f);   // from the ground towards the sun, any length
+    float        ambient      = 0.35f;            // light in the shade, 0 to 1
     TonemapMode  tonemap      = TonemapMode::ACES; // HDR->LDR operator before the gamma encode
     float        exposure     = 1.0f;             // linear exposure multiplier applied before tonemapping
     // Selection outline for 3D meshes. true = screen-space mask dilate (outline.vs/.fs) — uniform ring width
@@ -180,7 +181,7 @@ struct RenderSettings {
     float        spotShadowBias       = 0.0015f;
     float        spotShadowNormalBias = 0.0035f;
     SkyboxSettings skybox;                        // environment cubemap (background; IBL source later)
-    glm::vec4 backgroundColor = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    glm::vec3 backgroundColor = glm::vec3(0.2f, 0.3f, 0.3f);
     // Editor camera gizmos: a wireframe camera (body, lens, short view frustum) at each scene camera, which is
     // also what makes a camera clickable in the viewport. Edit mode only.
     bool         cameraGizmos     = true;

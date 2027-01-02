@@ -8,7 +8,7 @@ struct FollowScript : Script {
     std::string target;               // name of the object to follow, it needs a PlayerScript
     float speed    = 2.0f;
     float distance = 3.0f;            // stops this close
-    PlayerScript* player = nullptr;   // found in start, so it points to the playing copy and not to the recipe
+    Ref<PlayerScript> player;         // found in start, so it points to the playing copy and not to the recipe
 
     void fields(Fields& f) override {
         f.add("target", target);
@@ -17,13 +17,13 @@ struct FollowScript : Script {
     }
 
     void start() override {
-        GameObject* found = find(target);
+        GameObject* found = scene().find(target);
         if (found) player = found->getComponent<PlayerScript>();
         if (!player) std::cerr << "[FollowScript] no object called \"" << target << "\" with a PlayerScript\n";
     }
 
     void tick(float dt) override {
-        if (!player) return;
+        if (!player || !object()) return;
         glm::vec3& position = object()->transform.position;
 
         glm::vec3 way = player->object()->transform.position - position;

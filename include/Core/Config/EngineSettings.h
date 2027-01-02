@@ -21,9 +21,7 @@ enum class WindowMode {
 };
 
 /**
- * How the window responds to manual resizing.
- *
- * @todo KeepAspect does not currently change the internal game size.
+ * How the window responds to manual resizing. The internal game size never changes with it.
  */
 enum class ResizeMode {
     Free,        ///< any size (desktop default)
@@ -62,7 +60,7 @@ struct WindowSettings {
     int         height = 1080;
     std::string title  = "DrakarEngine OpenGL";
     WindowMode  mode   = WindowMode::Windowed;
-    ResizeMode  resize = ResizeMode::KeepAspect;
+    ResizeMode  resize = ResizeMode::Free;
 
     bool        vsync  = false;
     int         glMajor = 4, glMinor = 6;
@@ -87,9 +85,14 @@ struct EngineSettings {
     std::string      scene = "assets/scenes/root.scn";   ///< the one the engine starts with
     RenderSettings   render;    ///< internal resolution + AA, consumed by IRenderer
 
-    // for now only the scene, the window's mode, size and vsync, and the texture filter are in the file
+    // for now only the scene and the window's title, mode, size, resize and vsync are in the file
     // load: false when it can't be read. Mistakes in it are printed, and that value keeps its default
     //   settings.load(files, "config/settings.yaml");
     bool load(FileManager& files, const std::string& path);
     bool save(FileManager& files, const std::string& path) const;
+
+    // the same for render, in its own file. Only what the engine really uses is in it
+    //   settings.loadRender(files, "render/render.yaml");
+    bool loadRender(FileManager& files, const std::string& path);
+    bool saveRender(FileManager& files, const std::string& path) const;
 };

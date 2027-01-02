@@ -32,17 +32,19 @@ void Object::updateSelf(float dt)
 
 // ----------------- GameObject
 
-std::unique_ptr<GameObject> GameObject::makeLive() const
+std::unique_ptr<GameObject> GameObject::makeLive(Scene* in) const
 {
     // the file's parts first, then our own go on the same object
-    auto live = source ? source->makeLive() : std::make_unique<GameObject>();
+    auto live = source ? source->makeLive(in) : std::make_unique<GameObject>();
     copyTo(*live);
+    live->inScene   = in;
     live->transform = transform;
-    for (const auto& child : children) live->children.push_back(child->makeLive());
+    for (const auto& child : children) live->children.push_back(child->makeLive(in));
 
     // the copies belong to this one placement, so they can know what they are placed under
     for (const auto& child : live->children) child->parent = live.get();
     if (live->scene) {
+        live->scene->holder = live.get();
         for (const auto& object : live->scene->gameObjects) object->parent = live.get();
     }
     return live;
@@ -88,12 +90,13 @@ void GameObject::draw(const glm::mat4& parentWorld, IShader& shader) const
 
 // ----------------- CanvasObject
 
-std::unique_ptr<CanvasObject> CanvasObject::makeLive() const
+std::unique_ptr<CanvasObject> CanvasObject::makeLive(Scene* in) const
 {
     auto live = std::make_unique<CanvasObject>();
     copyTo(*live);
+    live->inScene   = in;
     live->transform = transform;
-    for (const auto& child : children) live->children.push_back(child->makeLive());
+    for (const auto& child : children) live->children.push_back(child->makeLive(in));
     return live;
 }
 

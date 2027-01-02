@@ -1,0 +1,6 @@
+# holes in the shape of an image
+fragment: assets/shaders/dissolve.glsl
+values:
+  uDissolve: 0.5
+textures:
+  uNoise: assets/textures/noise.png

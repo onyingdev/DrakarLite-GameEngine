@@ -1,51 +1,49 @@
 #include "Render/GL/GLShader.h"
-#include "Core/FileManager.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <stdexcept>
 
-GLShader::GLShader(FileManager& files, const std::string& vertexPath, const std::string& fragmentPath)
+GLShader::GLShader(const std::vector<ShaderStage>& stages)
 {
-    const std::string paths[2] = { vertexPath, fragmentPath };
-    const GLenum kinds[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
-    GLuint shaders[2] = { 0, 0 };
+    std::vector<GLuint> shaders;
+    std::string error;
 
-    for (int i = 0; i < 2; i++) {
-        std::string code;
-        if (!files.read(paths[i], code)) {
-            if (shaders[0]) glDeleteShader(shaders[0]);
-            throw std::runtime_error("[GLShader] cannot open " + paths[i]);
-        }
-        const char* src = code.c_str();
-
-        shaders[i] = glCreateShader(kinds[i]);
-        glShaderSource(shaders[i], 1, &src, nullptr);
-        glCompileShader(shaders[i]);
+    for (const ShaderStage& stage : stages) {
+        const char* src = stage.code.c_str();
+        const GLuint shader = glCreateShader(stage.kind);
+        shaders.push_back(shader);
+        glShaderSource(shader, 1, &src, nullptr);
+        glCompileShader(shader);
 
         GLint ok = 0;
-        glGetShaderiv(shaders[i], GL_COMPILE_STATUS, &ok);
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
         if (!ok) {
-            char log[1024];
-            glGetShaderInfoLog(shaders[i], sizeof(log), nullptr, log);
-            for (GLuint s : shaders) if (s) glDeleteShader(s);
-            throw std::runtime_error("[GLShader] " + paths[i] + ":\n" + log);
+            char log[1024] = "";
+            glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+            error += "[GLShader] " + stage.name + ":\n" + log;
         }
     }
 
-    m_program = glCreateProgram();
-    for (GLuint s : shaders) glAttachShader(m_program, s);
-    glLinkProgram(m_program);
-    for (GLuint s : shaders) glDeleteShader(s);
+    if (error.empty()) {
+        m_program = glCreateProgram();
+        for (GLuint shader : shaders) glAttachShader(m_program, shader);
+        glLinkProgram(m_program);
 
-    GLint ok = 0;
-    glGetProgramiv(m_program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetProgramInfoLog(m_program, sizeof(log), nullptr, log);
-        glDeleteProgram(m_program);
-        m_program = 0;
-        throw std::runtime_error("[GLShader] link failed (" + vertexPath + ", " + fragmentPath + "):\n" + log);
+        GLint ok = 0;
+        glGetProgramiv(m_program, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            char log[1024] = "";
+            glGetProgramInfoLog(m_program, sizeof(log), nullptr, log);
+            glDeleteProgram(m_program);
+            m_program = 0;
+            error = "[GLShader] these don't fit together:\n";
+            for (const ShaderStage& stage : stages) error += "  " + stage.name + "\n";
+            error += log;
+        }
     }
+
+    for (GLuint shader : shaders) glDeleteShader(shader);
+    if (!error.empty()) throw std::runtime_error(error);
 }
 
 GLShader::~GLShader()
@@ -56,6 +54,11 @@ GLShader::~GLShader()
 void GLShader::use() const
 {
     glUseProgram(m_program);
+}
+
+bool GLShader::has(const std::string& name) const
+{
+    return glGetUniformLocation(m_program, name.c_str()) != -1;
 }
 
 void GLShader::setBool(const std::string& name, bool value) const
@@ -96,4 +99,11 @@ void GLShader::setMat3(const std::string& name, const glm::mat3& value) const
 void GLShader::setMat4(const std::string& name, const glm::mat4& value) const
 {
     glUniformMatrix4fv(glGetUniformLocation(m_program, name.c_str()), 1, GL_FALSE, glm::value_ptr(value));
+}
+
+void GLShader::setTexture(const std::string& name, int slot, unsigned int texture) const
+{
+    glActiveTexture(GL_TEXTURE0 + slot);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glUniform1i(glGetUniformLocation(m_program, name.c_str()), slot);
 }

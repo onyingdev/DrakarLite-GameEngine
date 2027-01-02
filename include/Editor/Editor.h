@@ -2,15 +2,15 @@
 
 #include <memory>
 #include <vector>
+#include "Core/Scene/Ref.h"
 #include "Editor/IEditorPanel.h"
 
-struct Object;
 struct Scene;
 
 // holds the panels and what they share. What a panel shows belongs in the panel, not here
 struct Editor {
     std::vector<std::unique_ptr<IEditorPanel>> panels;
-    Object* selected = nullptr;       // the tree sets it, the inspector shows it
+    Ref<Object> selected;             // the tree sets it, the inspector shows it
 
     const Scene* shown = nullptr;   // the scene of the last frame
 

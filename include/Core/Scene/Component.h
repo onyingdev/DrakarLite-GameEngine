@@ -28,15 +28,16 @@ struct Component {
     // the inspector just changed one of them. Only needed when something else has to follow, like loading another model
     virtual void fieldsChanged() {}
 
-    virtual void start() {}                 // once, when play starts
+    virtual void start() {}                 // once, when play starts or when its object is spawned
     virtual void update(float /*dt*/) {}    // every frame while playing. dt = seconds since the last frame
+    virtual void onDestroy() {}             // just before its object is deleted with destroy(). Not when the game stops
 
     // the object's HurtBox and another one touched each other, see HurtBoxComponent.h
     virtual void onTriggerEnter(HurtBoxComponent& /*other*/) {}   // the first frame
     virtual void onTriggerStay(HurtBoxComponent& /*other*/) {}    // every frame after that
     virtual void onTriggerExit(HurtBoxComponent& /*other*/) {}    // not anymore
 
-    // the object's Raycast hits another object than before, see RaycastComponent.h. Don't delete objects in here either
+    // the object's Raycast hits another object than before, see RaycastComponent.h
     virtual void onRayEnter(RaycastComponent& /*ray*/) {}                          // ray.hit is the new one
     virtual void onRayExit(RaycastComponent& /*ray*/, GameObject& /*before*/) {}   // not on this one anymore
 

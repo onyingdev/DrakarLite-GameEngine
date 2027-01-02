@@ -1,0 +1,4 @@
+# a complete shader from app/Render/shaders.yaml
+shader: hologram
+values:
+  uColor: [0.2, 0.9, 1]
