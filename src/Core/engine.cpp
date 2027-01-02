@@ -77,10 +77,8 @@ void Engine::init() {
     m_world.tools = tools->makeLive();
     m_world.tools->start();
 
-    m_world.play();
-
     if (!findCamera(m_world.active()).camera)
-        std::cerr << "[Engine] the scene has no camera, its 3D objects won't be drawn" << std::endl;
+        std::cerr << "[Engine] the scene has no camera, its 3D objects won't be drawn while playing" << std::endl;
 
     m_lastFrame = static_cast<float>(m_window->time());
 }
