@@ -11,6 +11,7 @@ struct Zombie {
     Entity target;                         // who it goes to
     EntityObjects* targetPool = nullptr;   // where that one lives: the villagers or the golems. Null = nobody
     float lookTime = 0.0f;                 // seconds until it looks again who is the nearest
+    bool roams = false;                    // nobody left, it already wanders around
 
     // to notice that it's jammed: it walks, but the others don't let it through
     glm::vec3 lastSpot{0.0f};   // where it was when walkTime started
@@ -20,7 +21,7 @@ struct Zombie {
 };
 
 // searching: nobody close, walks slowly in a zigzag. Chasing: somebody within seeDistance, walks fast and straight. Both go to the nearest one
-// roaming: nobody left at all, wanders around the village
+// roaming: nobody left at all, each one wanders around the spot where it is
 // sits on an EntityObjects: looks after all the zombies. Each one walks to the nearest villager or golem and hits it
 struct ZombieManager : Script {
     int   count         = 10;      // in the first wave. WaveManager decides when they come
@@ -34,7 +35,8 @@ struct ZombieManager : Script {
     float damage        = 4.0f;    // health per hit
     float hitsPerSecond = 2.0f;
     float knockback     = 4.0f;    // how hard a hit throws the victim back, in meters per second
-    float roamRadius    = 18.0f;   // how far from the center it wanders when nobody is left, in meters. The ground ends at 20
+    float roamRadius    = 18.0f;   // farther than this from the center it walks back, when nobody is left. In meters
+    float roamStep      = 10.0f;   // how far away the next spot is at most while it wanders, in meters
     float detour        = 10.0f;   // how many extra meters it rather walks around a barrier than break it
     float jamTime       = 1.0f;    // walks this many seconds and hardly moves: it's jammed, and breaks a barrier next to it
     float breakReach    = 1.5f;    // how close that barrier has to be, in meters

@@ -32,7 +32,7 @@ entities:
     reserve: 10000
     components:
       - Mesh: { model: assets/models/MC-zombie/zombie.glb }
-      - ZombieManager: { count: 10000, spawnDistance: 50, walkSpeed: 3.5, searchSpeed: 2, seeDistance: 6, attackRange: 1 }
+      - ZombieManager: { count: 10000, spawnDistance: 50, walkSpeed: 3.5, searchSpeed: 2, seeDistance: 6, attackRange: 1, roamRadius: 50 }
       - Knockback
 
   - name: golems

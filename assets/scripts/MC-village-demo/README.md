@@ -64,7 +64,7 @@ Zombies:
     - always know where the nearest villager or golem is, so all of them come to the village
     - searching: nobody within 6m, walks to the nearest one at 2m/s, in a zigzag of up to 45 degrees to a side
     - chasing: somebody within 6m, goes after them at 3.5m/s
-    - roaming: nobody left at all, wanders within 18m of the center at 2m/s
+    - roaming: nobody left at all, wanders at 2m/s to random points within 10m of itself, and walks back when it is too far from the center (roamRadius)
 
 Iron golems:
     - enemy within 1.5m: hit it
