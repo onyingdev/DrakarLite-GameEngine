@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
+#include "Core/Services/GLFWGamepad.h"
 #include "Core/Services/GLFWKeyboard.h"
 #include "Core/Services/GLFWMouse.h"
 
@@ -128,6 +129,7 @@ std::vector<std::unique_ptr<IInputDevice>> GLFWWindow::createInputDevices() {
 
     std::vector<std::unique_ptr<IInputDevice>> devices;
     devices.push_back(std::make_unique<GLFWKeyboard>(m_window));
+    devices.push_back(std::make_unique<GLFWGamepad>(m_window));
     devices.push_back(std::move(mouse));
     return devices;
 }

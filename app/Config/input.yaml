@@ -24,11 +24,13 @@ actions:
     CameraDragX: MouseRight+MouseX
     CameraDragY: MouseRight+MouseY
     CameraTurn: MouseMiddle+MouseX   # press the wheel and drag
+    CameraTurnStick: RightStickX
     CameraZoom: MouseWheel
-    CameraUp: Up
-    CameraDown: Down
-    CameraLeft: Left
-    CameraRight: Right
+    CameraZoomStick: RightStickY
+    CameraUp: [Up, LeftStickUp]
+    CameraDown: [Down, LeftStickDown]
+    CameraLeft: [Left, LeftStickLeft]
+    CameraRight: [Right, LeftStickRight]
 
     # MC village demo
     ToggleWave: Space         # starts the wave, or stops it and resets everything
