@@ -120,7 +120,7 @@ struct RenderSettings {
     bool         editorAmbient      = true;
     glm::vec3    editorAmbientColor = glm::vec3(0.10f);
     bool         faceCulling  = false;            // Skips the backs of triangles, except on doubleSided materials. Off by default
-    float        gamma        = 2.2f;             // output gamma exponent (sRGB ~2.2), applied in basic.fs
+    float        gamma        = 2.2f;             // output gamma exponent (sRGB ~2.2), applied in the shaders
     glm::vec3    sunDirection = glm::vec3(0.4f, 1.0f, 0.6f);   // from the ground towards the sun, any length
     float        ambient      = 0.35f;            // light in the shade, 0 to 1
     TonemapMode  tonemap      = TonemapMode::ACES; // HDR->LDR operator before the gamma encode

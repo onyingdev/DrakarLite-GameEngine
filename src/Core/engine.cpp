@@ -9,27 +9,21 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 
-//rendering and settings
 #include "Render/API/IRenderer.h"
 #include "Render/API/RenderSettings.h"
 #include "Render/GL/OpenGLRenderer.h"
 #include "Render/API/IWindow.h"
 #include "Render/GL/GLFWWindow.h"
 
-// shaders
 #include "Render/API/IShader.h"
-#include "Render/GL/GLShader.h"
 
-//components
 #include "Components/CameraComponent.h"
 
-//editor
 #include "Editor/Panels/GamePanel.h"
 #include "Editor/Panels/InspectorPanel.h"
 #include "Editor/Panels/SceneTreePanel.h"
 #include "Editor/Panels/StatsPanel.h"
 
-// kept here and not in the header, so there is only ever one
 static Engine* s_instance = nullptr;
 
 Engine::Engine() { s_instance = this; }
@@ -40,30 +34,24 @@ Engine& Engine::instance() { return *s_instance; }
 void Engine::init() {
     std::cout << "[Engine starting]" << std::endl;
 
-    // before anything loads a file. Later mods are added after it, so theirs win
     m_files.addSource("assets", "assets", true);
     m_files.addSource("config", "app/Config", true);
     m_files.addSource("render", "app/Render", true);
     m_files.scan();
 
-    // the first start has no settings files yet, so it makes them with the defaults
     if (m_files.exists("config/settings.yaml")) m_settings.load(m_files, "config/settings.yaml");
     else                                        m_settings.save(m_files, "config/settings.yaml");
     if (m_files.exists("render/render.yaml")) m_settings.loadRender(m_files, "render/render.yaml");
     else                                      m_settings.saveRender(m_files, "render/render.yaml");
 
-    //build window
-    
     m_window   = createWindow(m_settings.window);
     m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get(), .render = m_settings.render });
 
-    // the window knows which devices it can read, the engine doesn't need to
     m_input.devices = m_window->createInputDevices();
 
-    // editor: ImGui needs both the window and the renderer
     ImGui::CreateContext();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable;
-    ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;   // dragging on the game's picture must not move its panel
+    ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
     m_window->initUI();
     m_renderer->initUI();
     m_gamePanel = m_editor.addPanel<GamePanel>();
@@ -71,29 +59,29 @@ void Engine::init() {
     m_editor.addPanel<SceneTreePanel>();
     m_editor.addPanel<InspectorPanel>();
 
-    // keys. A file that can't be read only prints a message: the engine still runs, without those keys
     m_input.load(m_files, "config/engine_input.yaml");
     m_input.load(m_files, "config/input.yaml");
 
-    //TODO: decouple for a custom shader loader interface
-    m_shader = std::make_unique<GLShader>(m_files, "assets/shaders/basic.vs", "assets/shaders/basic.fs");
+    m_scenes.materials.loadShaders("render/shaders.yaml");
+    m_shader = m_scenes.materials.program(Material{});
+    if (!m_shader) throw std::runtime_error("[Engine] the \"lit\" shader must work, see the messages above");
 
-    m_scenes.textureFilter = m_settings.render.textureFilter;   // before the first model is loaded
+    m_scenes.textureFilter = m_settings.render.textureFilter;
     m_scenes.faceCulling   = m_settings.render.faceCulling;
     m_world.root = m_scenes.loadScene(m_settings.scene);
     auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
     if (!m_world.root) throw std::runtime_error("[Engine] can't start with " + m_settings.scene + ", see the messages above. Another one can be set in app/Config/settings.yaml");
     if (!tools)        throw std::runtime_error("[Engine] tools.scn must load, see the messages above");
 
-    m_world.tools = tools->makeLive();   // engine scripts always run, so they need their own copy right away
+    m_world.tools = tools->makeLive();
     m_world.tools->start();
 
-    m_world.play();   // no editor yet, so the game starts right away
+    m_world.play();
 
     if (!findCamera(m_world.active()).camera)
         std::cerr << "[Engine] the scene has no camera, its 3D objects won't be drawn" << std::endl;
 
-    m_lastFrame = static_cast<float>(m_window->time());   // so loading time doesn't count as the first frame
+    m_lastFrame = static_cast<float>(m_window->time());
 }
 
 void Engine::run() {
@@ -114,11 +102,9 @@ void Engine::frame() {
         m_renderer->onResize(m_viewWidth, m_viewHeight);
     }
 
-    // the bottom layer follows the game. Menus open their own on top
     if (m_world.live) m_input.open("Gameplay");
     else              m_input.close("Gameplay");
 
-    // on top of Gameplay, so the player stops listening. Here, so it works for the key and the toolbar
     if (m_world.paused) m_input.open("Pause");
     else                m_input.close("Pause");
 
@@ -132,34 +118,32 @@ void Engine::frame() {
 
     m_world.update(m_deltaTime);
 
-    // playing locks the mouse in the game. FreeCursor gives it back, a click on the picture locks it again
-    // clicks on a panel don't count, the mouse device already leaves those out
     if (m_input.pressed("FreeCursor")) m_cursorFree = true;
     if (m_input.pressed("LockCursor")) m_cursorFree = false;
-    if (!m_world.live || m_world.paused) m_cursorFree = false;   // so play and resume lock it
+    if (!m_world.live || m_world.paused) m_cursorFree = false;
 
     const bool lockCursor = m_world.live && !m_world.paused && m_world.lockCursor && !m_cursorFree;
     m_window->lockCursor(lockCursor);
 
-    // the hidden mouse still moves, the panels must not react to it
     if (lockCursor) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     else            ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 
-    m_renderer->beginScene();    // clear to the background color
+    m_renderer->beginScene();
     m_shader->use();
 
-    m_shader->setInt("texture_diffuse", 0);
-    m_shader->setVec3("toLight", m_settings.render.sunDirection);
-    m_shader->setFloat("ambient", m_settings.render.ambient);
-    m_shader->setFloat("gamma", m_settings.render.gamma);
+    FrameValues look;
+    look.time    = now;
+    look.toLight = m_settings.render.sunDirection;
+    look.ambient = m_settings.render.ambient;
+    look.gamma   = m_settings.render.gamma;
 
-    // searched every frame, so there is no stored pointer to go bad when play stops
-    // playing: the game's camera. Stopped: the editor's
     const FoundCamera eye = findCamera(m_world.live ? *m_world.live : *m_world.tools);
     if (eye.camera) {
         const float aspect = (float)m_settings.render.renderWidth / (float)m_settings.render.renderHeight;
-        m_shader->setMat4("projection", eye.camera->projection(aspect));
-        m_shader->setMat4("view", eye.camera->view(eye.world));
+        look.projection     = eye.camera->projection(aspect);
+        look.view           = eye.camera->view(eye.world);
+        look.cameraPosition = glm::vec3(eye.world[3]);
+        m_scenes.materials.setFrame(look);
 
         for (const auto& object : m_world.active().gameObjects)
             object->draw(glm::mat4(1.0f), *m_shader);
@@ -167,9 +151,6 @@ void Engine::frame() {
             object->draw(glm::mat4(1.0f), *m_shader);
     }
 
-    // canvas goes last, on top of the scene. A box looks through the camera
-    // in its own scene. Without one it gets a default camera, a few steps back and slightly above
-    // for now only the 3D content of top-level boxes: 2D objects need a 2D shader
     for (const auto& object : m_world.active().canvasObjects) {
         const glm::vec2 size = object->transform.size;
         m_renderer->beginCanvasBox(object->transform.position, size);
@@ -182,12 +163,14 @@ void Engine::frame() {
             boxEye.camera = &defaultCamera;
             Transform3D place;
             place.position = glm::vec3(0.0f, 1.0f, 5.0f);
-            place.rotation.x = -11.3f;   // down, towards the middle
+            place.rotation.x = -11.3f;
             boxEye.world = place.matrix();
         }
 
-        m_shader->setMat4("projection", boxEye.camera->projection(size.x / size.y));
-        m_shader->setMat4("view", boxEye.camera->view(boxEye.world));
+        look.projection     = boxEye.camera->projection(size.x / size.y);
+        look.view           = boxEye.camera->view(boxEye.world);
+        look.cameraPosition = glm::vec3(boxEye.world[3]);
+        m_scenes.materials.setFrame(look);
 
         for (const auto& component : object->components)
             component->draw(glm::mat4(1.0f), *m_shader);
@@ -202,45 +185,41 @@ void Engine::frame() {
 
     m_renderer->finishWindow(!m_gamePanel->open);
 
-    // the editor goes over everything
     m_renderer->beginUI();
     m_window->beginUI();
     ImGui::NewFrame();
-    m_gamePanel->hovered = false;   // it says so itself when it is. Behind another tab it isn't drawn at all
+    m_gamePanel->hovered = false;
     m_editor.draw();
     ImGui::Render();
     m_renderer->drawUI();
     m_window->drawDetachedUI();
 
-    m_window->swapBuffers();     // show it
-    m_window->pollEvents();      // answer the OS, handle X and resize
+    m_window->swapBuffers();
+    m_window->pollEvents();
 }
 
 MouseRay Engine::mouseRay() const {
     MouseRay ray;
-    if (!m_gamePanel) return ray;   // before init
-    const FoundCamera eye = findCamera(m_world.live ? *m_world.live : *m_world.tools);   // the one we look through, like in frame
+    if (!m_gamePanel) return ray;
+    const FoundCamera eye = findCamera(m_world.live ? *m_world.live : *m_world.tools);
     if (!eye.camera) return ray;
 
     const float width  = (float)m_settings.render.renderWidth;
     const float height = (float)m_settings.render.renderHeight;
 
-    // where on the picture, -1..1 from left to right and from bottom to top
     glm::vec2 mouse = m_gamePanel->mouse;
     if (m_gamePanel->open) {
         if (!m_gamePanel->hovered) return ray;
     } else {
-        // the picture is straight on the window, in the middle and not stretched. The same maths as finishWindow
         const ImGuiViewport* window = ImGui::GetMainViewport();
         const ImVec2 pointer = ImGui::GetMousePos();
         const float scale = std::min(window->Size.x / width, window->Size.y / height);
-        if (scale <= 0.0f) return ray;   // minimized
+        if (scale <= 0.0f) return ray;
         mouse.x = (pointer.x - window->Pos.x - window->Size.x * 0.5f) / (width * scale * 0.5f);
         mouse.y = (window->Pos.y + window->Size.y * 0.5f - pointer.y) / (height * scale * 0.5f);
-        if (std::abs(mouse.x) > 1.0f || std::abs(mouse.y) > 1.0f) return ray;   // on the black bars
+        if (std::abs(mouse.x) > 1.0f || std::abs(mouse.y) > 1.0f) return ray;
     }
 
-    // the camera turns the world into the picture, the inverse goes back. Once for the closest point and once for the farthest
     const glm::mat4 back = glm::inverse(eye.camera->projection(width / height) * eye.camera->view(eye.world));
     const glm::vec4 closest  = back * glm::vec4(mouse, -1.0f, 1.0f);
     const glm::vec4 farthest = back * glm::vec4(mouse, 1.0f, 1.0f);
@@ -251,26 +230,24 @@ MouseRay Engine::mouseRay() const {
 }
 
 void Engine::setWindow(const WindowSettings& window) {
-    if (!m_window) return;   // Testing uses the editor without init, so there is no window here
+    if (!m_window) return;
     m_settings.window = window;
     m_window->apply(window);
     m_settings.save(m_files, "config/settings.yaml");
 }
 
 void Engine::shutdown() {
-    //clears and resets everthing, shaders, scenes, objects, camera and shutsdown jobs
-    //unload scenes from memory, for now simply turn it off
-    m_world.live.reset();   // the world goes first: its components point to the models
+    m_world.live.reset();
     m_world.root.reset();
     m_world.next.reset();
     m_world.tools.reset();
     m_scenes.scenes.clear();
     m_scenes.objects.clear();
-    m_scenes.models.clear(); // while the window still exists
-    m_shader.reset();
+    m_scenes.models.clear();
+    m_scenes.materials.clear();
+    m_shader = nullptr;
     if (!m_window) return;
 
-    // shutdown runs twice, from run and from the destructor
     if (ImGui::GetCurrentContext()) {
         m_renderer->shutdownUI();
         m_window->shutdownUI();
@@ -284,11 +261,10 @@ std::unique_ptr<IRenderer> Engine::createRenderer(const RendererCreateInfo& info
         case RenderBackend::OpenGL: renderer = std::make_unique<OpenGLRenderer>(); break;
         default: throw std::runtime_error("[Renderer] unsupported backend");
     }
-    renderer->init(info);   // throws with the reason if anything is wrong
+    renderer->init(info);
     return renderer;
 }
 
 std::unique_ptr<IWindow> Engine::createWindow(const WindowSettings& settings) {
-    // only GLFW for now; another platform becomes another case here
     return std::make_unique<GLFWWindow>(settings);
 }

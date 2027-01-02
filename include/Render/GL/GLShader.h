@@ -2,19 +2,26 @@
 
 #include <glad/glad.h>
 #include <string>
+#include <vector>
 #include "Render/API/IShader.h"
 
-struct FileManager;
+struct ShaderStage {
+    GLenum kind;        // like GL_VERTEX_SHADER
+    std::string name;   // for the messages
+    std::string code;
+};
 
 class GLShader : public IShader {
     public:
-        GLShader(FileManager& files, const std::string& vertexPath, const std::string& fragmentPath);
+        // throws with the driver's message when there is a mistake in the code
+        explicit GLShader(const std::vector<ShaderStage>& stages);
         ~GLShader() override;
 
         GLShader(const GLShader&) = delete;
         GLShader& operator=(const GLShader&) = delete;
 
         void use() const override;
+        bool has(const std::string& name) const override;
 
         void setBool (const std::string& name, bool value) const override;
         void setInt  (const std::string& name, int value) const override;

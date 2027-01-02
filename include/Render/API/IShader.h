@@ -9,6 +9,9 @@ class IShader {
 
         virtual void use() const = 0;
 
+        // false = the shader has no uniform with this name, or doesn't do anything with it
+        virtual bool has(const std::string& name) const = 0;
+
         virtual void setBool (const std::string& name, bool value) const = 0;
         virtual void setInt  (const std::string& name, int value) const = 0;
         virtual void setFloat(const std::string& name, float value) const = 0;

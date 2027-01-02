@@ -1,0 +1,6 @@
+# bends like grass
+vertex: assets/shaders/sway.glsl
+values:
+  uSwaySpeed: 1.5
+  uSwayAmount: 0.15
+  uBottom: 0

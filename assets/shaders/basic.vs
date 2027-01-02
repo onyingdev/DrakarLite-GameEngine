@@ -1,24 +1,24 @@
 #version 460 core
-layout (location = 0) in vec3 aPos;
-layout (location = 1) in vec3 aNormal;
-layout (location = 2) in vec2 aTexCoords;
+#include "assets/shaders/lib/frame.glsl"
+#include "assets/shaders/lib/mesh.glsl"
 
-// many copies in one call: one matrix per copy, gl_InstanceID says which copy this is
-layout (std430, binding = 0) readonly buffer Models { mat4 models[]; };
-uniform bool instanced;   // off = use model, for a single object
+struct Vertex { vec3 position; vec3 normal; vec2 uv; };   // here in the model's own space
 
-uniform mat4 model;
-uniform mat4 view;
-uniform mat4 projection;
+out Surface { vec3 position; vec3 normal; vec2 uv; } surface;
 
-out vec2 TexCoords;
-out vec3 Normal;   // which way the surface faces, in the world
+// a material's "vertex:" file: void changeVertex(inout Vertex v)
+#piece vertex
 
 void main()
 {
-    TexCoords = aTexCoords;
-    mat4 world = model;
-    if (instanced) world = models[gl_InstanceID];
-    Normal = transpose(inverse(mat3(world))) * aNormal;   // not just world: a stretched object would tilt its normals
-    gl_Position = projection * view * world * vec4(aPos, 1.0);
+    Vertex v = Vertex(aPos, aNormal, aTexCoords);
+#ifdef VERTEX_PIECE
+    changeVertex(v);
+#endif
+
+    mat4 world = objectMatrix();
+    surface.position = vec3(world * vec4(v.position, 1.0));
+    surface.normal   = transpose(inverse(mat3(world))) * v.normal;
+    surface.uv       = v.uv;
+    gl_Position = projection * view * vec4(surface.position, 1.0);
 }

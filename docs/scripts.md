@@ -97,6 +97,10 @@ All of them return the first match. If the same scene is placed twice, `findScen
 
 `scene()` is the scene the script is in. `object()->scene` is something else: the scene its object holds.
 
+## Changing how an object looks
+
+A script can change the values of its material, for example `mesh->values["uExplode"] = 0.5f;`. Check materials.md
+
 ## Creating and deleting objects
 
 | Call | What it does |

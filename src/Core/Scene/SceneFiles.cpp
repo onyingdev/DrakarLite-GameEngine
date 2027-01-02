@@ -8,7 +8,7 @@
 #include <sstream>
 #include <vector>
 #include <ryml.hpp>
-#include <ryml_std.hpp>   // std::string for ryml
+#include <ryml_std.hpp>
 
 #include "Render/Assets/GLTFLoader.h"
 #include "Render/GL/GLmodel.h"
@@ -18,10 +18,8 @@
 
 // ----------------- reading values, only used in this file
 
-// files where a part was left out. Saving one would delete that part from the file for good, so save refuses
 static std::set<std::string> filesWithMistakes;
 
-// mistakes in a file never stop the engine: it says what is wrong and goes on without that part
 // where = the file, then maybe ", " and the object
 static void complain(const std::string& where, const std::string& what) {
     filesWithMistakes.insert(where.substr(0, where.find(", ")));
@@ -52,7 +50,7 @@ static bool convert(ryml::ConstNodeRef node, float& out) {
     if (!convert(node, word)) return false;
     std::istringstream in(word);
     float number;
-    if (!(in >> number) || !(in >> std::ws).eof()) return false;   // eof: "50abc" isn't a number
+    if (!(in >> number) || !(in >> std::ws).eof()) return false;
     out = number;
     return true;
 }
@@ -96,7 +94,6 @@ static std::vector<ryml::ConstNodeRef> readList(ryml::ConstNodeRef node, const s
     return lines;
 }
 
-// catches typing mistakes: "postion" would otherwise just do nothing
 static void checkNames(ryml::ConstNodeRef node, const std::vector<std::string>& known, const std::string& where) {
     if (!node.is_map()) {
         complain(where, "expected lines like \"name: value\"");
@@ -108,11 +105,10 @@ static void checkNames(ryml::ConstNodeRef node, const std::vector<std::string>& 
     }
 }
 
-// fills in a component's values from the file
 struct FieldReader : Fields {
-    ryml::ConstNodeRef node;            // { speed: 50 }
+    ryml::ConstNodeRef node;
     std::string where;
-    std::vector<std::string> names;     // everything the component has, for checkNames
+    std::vector<std::string> names;
 
     void add(const std::string& name, float& value) override       { names.push_back(name); readValue(node, name, value, where); }
     void add(const std::string& name, int& value) override         { names.push_back(name); readValue(node, name, value, where); }
@@ -124,10 +120,8 @@ struct FieldReader : Fields {
 
 // ----------------- writing values, only used in this file
 
-// a file or a part of one, line by line without the spaces in front. The list it goes in adds those
 using Lines = std::vector<std::string>;
 
-// the shortest text that reads back as exactly the same number
 static std::string asText(float value) {
     char buffer[128];
     const auto end = std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::fixed).ptr;
@@ -137,7 +131,6 @@ static std::string asText(float value) {
 static std::string asText(int value)  { return std::to_string(value); }
 static std::string asText(bool value) { return value ? "true" : "false"; }
 
-// in quotes when YAML could read it as something else, like "a: b" or "#1"
 static std::string asText(const std::string& value) {
     bool plain = !value.empty() && std::isalnum((unsigned char)value.front()) && value.back() != ' '
               && value != "null" && value != "Null" && value != "NULL";
@@ -160,7 +153,6 @@ static std::string asText(const glm::vec<N, float>& value) {
     return list + "]";
 }
 
-// collects a component's values as text
 struct FieldWriter : Fields {
     std::vector<std::string> names;
     std::vector<std::string> values;
@@ -173,7 +165,6 @@ struct FieldWriter : Fields {
     void add(const std::string& name, glm::vec3& value) override   { names.push_back(name); values.push_back(asText(value)); }
 };
 
-// "Spin: { speed: 80 }", or just "Spin" when every value is the default
 static std::string writeComponent(Component& component) {
     FieldWriter now, standard;
     component.fields(now);
@@ -181,7 +172,6 @@ static std::string writeComponent(Component& component) {
 
     std::string changed;
     for (size_t i = 0; i < now.values.size(); i++) {
-        // looks it up by name: a Collider lists other values for a sphere than for its default box
         const auto same = std::find(standard.names.begin(), standard.names.end(), now.names[i]);
         if (same != standard.names.end() && now.values[i] == standard.values[same - standard.names.begin()]) continue;
         changed += (changed.empty() ? "" : ", ") + now.names[i] + ": " + now.values[i];
@@ -211,7 +201,6 @@ static std::string pathOf(const std::map<std::string, std::shared_ptr<T>>& loade
     return "";
 }
 
-// what every object type has, the other half of readShared
 static void writeShared(Lines& out, const Object& object, const SceneFiles& loaded) {
     if (object.scene) {
         const std::string path = pathOf(loaded.scenes, object.scene);
@@ -291,7 +280,7 @@ static std::string join(const Lines& lines) {
 
 // ----------------- SceneFiles
 
-SceneFiles::SceneFiles(FileManager& f) : files(f) {}
+SceneFiles::SceneFiles(FileManager& f) : files(f), materials(f) {}
 
 std::shared_ptr<GameObject> SceneFiles::loadObject(const std::string& file, const std::string& user) {
     const std::string path = FileManager::clean(file);
@@ -303,7 +292,6 @@ std::shared_ptr<GameObject> SceneFiles::loadObject(const std::string& file, cons
     std::shared_ptr<GameObject> object = readObject(tree.crootref(), path);
     loading.erase(path);
 
-    // each placed object has its own place, so one in the file would only move things twice
     const Transform3D none;
     if (object->transform.matrix() != none.matrix()) {
         complain(path, "position, rotation and scale belong where the object is placed, ignored here");
@@ -355,7 +343,7 @@ void SceneFiles::remember(const std::string& path, const std::string& written) {
 
 bool SceneFiles::saveFile(const std::string& path, const std::string& written) {
     SavedFile& before = saved[path];
-    if (written == before.written) return true;   // nothing changed
+    if (written == before.written) return true;
 
     std::string disk;
     if (files.read(path, disk) && disk != before.disk) {
@@ -371,7 +359,6 @@ bool SceneFiles::saveFile(const std::string& path, const std::string& written) {
         return false;
     }
 
-    // the comments at the top of the file stay
     size_t end = 0;
     while (end < disk.size() && (disk[end] == '#' || disk[end] == '\r' || disk[end] == '\n')) {
         const size_t next = disk.find('\n', end);
@@ -379,14 +366,13 @@ bool SceneFiles::saveFile(const std::string& path, const std::string& written) {
     }
     std::string text = disk.substr(0, end);
 
-    // the same line endings as before, so git doesn't see every line as changed
     const bool windowsLines = disk.find("\r\n") != std::string::npos;
     for (char c : written) {
         if (c == '\n' && windowsLines) text += '\r';
         text += c;
     }
 
-    if (!files.write(path, text)) return false;   // it already says why
+    if (!files.write(path, text)) return false;
     before = { text, written };
     std::cout << "[Scenes] saved " << path << "\n";
     return true;
@@ -398,7 +384,7 @@ const IModel* SceneFiles::loadModel(const std::string& file, const std::string& 
     if (!models.contains(path)) {
         ModelData data = gltf::Load(files, path);
         if (data.valid) models[path] = std::make_unique<GLModel>(data, textureFilter, faceCulling);
-        else            models[path] = nullptr;   // remembered too, so it isn't tried again for every object
+        else            models[path] = nullptr;
     }
     return models[path].get();
 }
@@ -408,8 +394,8 @@ bool SceneFiles::open(const std::string& path, ryml::Tree& tree) {
         complain(path, "contains itself, left out the second time");
         return false;
     }
-    if (!loadYaml(files, path, tree)) return false;   // it already says why
-    filesWithMistakes.erase(path);   // a fresh start
+    if (!loadYaml(files, path, tree)) return false;
+    filesWithMistakes.erase(path);
     loading.insert(path);
     return true;
 }
@@ -467,12 +453,11 @@ std::unique_ptr<EntityObjects> SceneFiles::readEntities(ryml::ConstNodeRef node,
 
 void SceneFiles::readShared(ryml::ConstNodeRef node, Object& object, const std::string& path, const std::string& where) {
     std::string file;
-    if (!object.asEntityObjects()) readValue(node, "scene", file, where);   // those can't hold one
+    if (!object.asEntityObjects()) readValue(node, "scene", file, where);
     if (!file.empty()) object.scene = loadScene(file, path);
     if (!file.empty() && !object.scene) complain(where, "left out \"" + file + "\"");
 
     for (ryml::ConstNodeRef line : readList(node, "components", where)) {
-        // "- Spin: { speed: 50 }", or just "- Spin" to keep every default
         ryml::ConstNodeRef values = line;
         std::string type;
         if (line.is_map() && line.num_children() == 1) {
@@ -498,8 +483,10 @@ void SceneFiles::readShared(ryml::ConstNodeRef node, Object& object, const std::
         else if (values.is_seq() || (values.has_key() && !values.val_is_null()))
             complain(reader.where, "values must look like { speed: 50 }");
 
-        if (auto* mesh = dynamic_cast<MeshComponent*>(component.get()))
-            if (!mesh->modelPath.empty()) mesh->model = loadModel(mesh->modelPath, path);
+        if (auto* mesh = dynamic_cast<MeshComponent*>(component.get())) {
+            if (!mesh->modelPath.empty())    mesh->model    = loadModel(mesh->modelPath, path);
+            if (!mesh->materialPath.empty()) mesh->material = materials.load(mesh->materialPath, path);
+        }
 
         object.components.push_back(std::move(component));
     }

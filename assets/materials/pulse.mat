@@ -1,0 +1,6 @@
+# glows on and off, with light in steps like a cartoon
+fragment: assets/shaders/pulse.glsl
+shading: toon
+values:
+  uGlow: [0.6, 0.15, 0]
+  uPulseSpeed: 3

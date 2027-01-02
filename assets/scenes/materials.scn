@@ -1,0 +1,36 @@
+# one object per example material. To see it, set it as the scene in app/Config/settings.yaml
+name: materials
+
+objects:
+  - name: camera
+    position: [0, 2.5, 12]
+    rotation: [-8, 0, 0]
+    components:
+      - Camera: { main: true }
+
+  - name: ground
+    position: [0, -0.01, 0]
+    scale: [20, 0.01, 20]
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf }
+
+  - name: sway
+    position: [-4.5, 0, 0]
+    components:
+      - Mesh: { model: assets/models/MC-golem/golem.glb, material: assets/materials/sway.mat }
+
+  - name: pulse
+    position: [-1.5, 1, 0]
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf, material: assets/materials/pulse.mat }
+      - Spin: { speed: 30 }
+
+  - name: explode
+    position: [1.5, 1, 0]
+    components:
+      - Mesh: { model: assets/models/Cube/Cube.gltf, material: assets/materials/explode.mat }
+
+  - name: hologram
+    position: [4.5, 0, 0]
+    components:
+      - Mesh: { model: assets/models/MC-villager/villager.glb, material: assets/materials/hologram.mat }

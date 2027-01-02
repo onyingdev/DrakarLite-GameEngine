@@ -1,0 +1,4 @@
+# the triangles come apart and go back. Geometry shaders are slow on many copies
+geometry: assets/shaders/explode.glsl
+values:
+  uExplode: 0.5
