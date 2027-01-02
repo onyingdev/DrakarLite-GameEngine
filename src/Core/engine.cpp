@@ -45,7 +45,12 @@ void Engine::init() {
     else                                      m_settings.saveRender(m_files, "render/render.yaml");
 
     m_window   = createWindow(m_settings.window);
-    m_renderer = createRenderer({ .backend = m_settings.backend, .window = m_window.get(), .render = m_settings.render });
+
+    RendererCreateInfo info;
+    info.backend = m_settings.backend;
+    info.window  = m_window.get();
+    info.render  = m_settings.render;
+    m_renderer = createRenderer(info);
 
     m_input.devices = m_window->createInputDevices();
 
