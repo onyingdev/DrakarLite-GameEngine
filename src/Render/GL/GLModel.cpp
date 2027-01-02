@@ -1,8 +1,18 @@
 #include "Render/GL/GLmodel.h"
 
-GLModel::GLModel(const ModelData& data, TextureFilter filter, bool faceCulling)
+GLuint uploadTexture(const TextureData& td, TextureFilter filter)
 {
-    if (!data.valid) return;
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+
+    if (td.pixels.empty()) {
+        const unsigned char magenta[4] = { 255, 0, 255, 255 };
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, magenta);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        return id;
+    }
 
     // how a texture is read when it's shown smaller or bigger than it is. Trilinear, unless the settings say something else
     GLint smaller = GL_LINEAR_MIPMAP_LINEAR;
@@ -14,41 +24,32 @@ GLModel::GLModel(const ModelData& data, TextureFilter filter, bool faceCulling)
         bigger  = GL_NEAREST;
     }
 
-    for (const TextureData& td : data.textures) {
-        GLuint id = 0;
-        glGenTextures(1, &id);
-        glBindTexture(GL_TEXTURE_2D, id);
+    GLenum format = GL_RGB;
+    if (td.channels == 1) format = GL_RED;
+    if (td.channels == 2) format = GL_RG;
+    if (td.channels == 4) format = GL_RGBA;
 
-        if (td.pixels.empty()) {
-            const unsigned char magenta[4] = { 255, 0, 255, 255 };
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, magenta);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            m_textures.push_back(id);
-            continue;
-        }
+    GLint internalFormat = static_cast<GLint>(format);
+    if (td.colorSpace == ColorSpace::sRGB && td.channels == 3) internalFormat = GL_SRGB8;
+    if (td.colorSpace == ColorSpace::sRGB && td.channels == 4) internalFormat = GL_SRGB8_ALPHA8;
 
-        GLenum format = GL_RGB;
-        if (td.channels == 1) format = GL_RED;
-        if (td.channels == 2) format = GL_RG;
-        if (td.channels == 4) format = GL_RGBA;
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, td.width, td.height, 0, format, GL_UNSIGNED_BYTE, td.pixels.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
-        GLint internalFormat = static_cast<GLint>(format);
-        if (td.colorSpace == ColorSpace::sRGB && td.channels == 3) internalFormat = GL_SRGB8;
-        if (td.colorSpace == ColorSpace::sRGB && td.channels == 4) internalFormat = GL_SRGB8_ALPHA8;
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smaller);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, bigger);
+    return id;
+}
 
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, td.width, td.height, 0, format, GL_UNSIGNED_BYTE, td.pixels.data());
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+GLModel::GLModel(const ModelData& data, TextureFilter filter, bool faceCulling)
+{
+    if (!data.valid) return;
 
-        glGenerateMipmap(GL_TEXTURE_2D);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, smaller);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, bigger);
-
-        m_textures.push_back(id);
-    }
+    for (const TextureData& td : data.textures) m_textures.push_back(uploadTexture(td, filter));
 
     const unsigned char white[4] = { 255, 255, 255, 255 };
     glGenTextures(1, &m_whiteTexture);

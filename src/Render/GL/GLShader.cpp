@@ -100,3 +100,10 @@ void GLShader::setMat4(const std::string& name, const glm::mat4& value) const
 {
     glUniformMatrix4fv(glGetUniformLocation(m_program, name.c_str()), 1, GL_FALSE, glm::value_ptr(value));
 }
+
+void GLShader::setTexture(const std::string& name, int slot, unsigned int texture) const
+{
+    glActiveTexture(GL_TEXTURE0 + slot);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glUniform1i(glGetUniformLocation(m_program, name.c_str()), slot);
+}

@@ -22,7 +22,7 @@ void addTriangle(Vertex a, Vertex b, Vertex c)
     EndPrimitive();
 }
 
-// a material's "geometry:" file: void changeTriangle(Vertex a, Vertex b, Vertex c)
+// a material's "geometry:" file: void changeGeometry(Vertex a, Vertex b, Vertex c)
 // it calls addTriangle for every triangle it wants to draw. More than 4 needs a #define MAX_TRIANGLES in it
 #piece geometry
 
@@ -33,7 +33,7 @@ layout (triangle_strip, max_vertices = MAX_TRIANGLES * 3) out;
 
 void main()
 {
-    changeTriangle(Vertex(corners[0].position, corners[0].normal, corners[0].uv),
+    changeGeometry(Vertex(corners[0].position, corners[0].normal, corners[0].uv),
                    Vertex(corners[1].position, corners[1].normal, corners[1].uv),
                    Vertex(corners[2].position, corners[2].normal, corners[2].uv));
 }

@@ -7,6 +7,10 @@
 #include "Render/Assets/ModelData.h"
 #include "Render/GL/GLMesh.h"
 
+// puts a picture on the graphics card and returns its id. No pixels = a pink one, so it's easy to see what is missing
+//   GLuint id = uploadTexture(picture, TextureFilter::Trilinear);
+GLuint uploadTexture(const TextureData& td, TextureFilter filter);
+
 class GLModel : public IModel {
     public:
         explicit GLModel(const ModelData& data, TextureFilter filter = TextureFilter::Trilinear, bool faceCulling = false);

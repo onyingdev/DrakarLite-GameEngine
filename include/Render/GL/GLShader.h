@@ -31,6 +31,7 @@ class GLShader : public IShader {
         void setVec4 (const std::string& name, const glm::vec4& value) const override;
         void setMat3 (const std::string& name, const glm::mat3& value) const override;
         void setMat4 (const std::string& name, const glm::mat4& value) const override;
+        void setTexture(const std::string& name, int slot, unsigned int texture) const override;
 
         GLuint id() const { return m_program; }
 

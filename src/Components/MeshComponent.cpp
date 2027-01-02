@@ -22,6 +22,9 @@ const IShader& MeshComponent::startShader(const IShader& normal) const {
         if (auto* three  = std::get_if<glm::vec3>(&value)) shader.setVec3(name, *three);
         if (auto* four   = std::get_if<glm::vec4>(&value)) shader.setVec4(name, *four);
     }
+
+    int slot = 1;   // 0 is the model's own texture
+    for (const auto& [name, texture] : material->textures) shader.setTexture(name, slot++, texture);
     return shader;
 }
 

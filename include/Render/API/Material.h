@@ -7,17 +7,19 @@
 #include <glm/glm.hpp>
 #include "Core/FileManager.h"
 #include "Render/API/IShader.h"
+#include "Render/API/RenderSettings.h"
 
 // a value for a shader's uniform. Numbers are floats, so write 0.5f and not 0.5
 using ShaderValue  = std::variant<bool, float, glm::vec2, glm::vec3, glm::vec4>;
 using ShaderValues = std::map<std::string, ShaderValue>;   // by the uniform's name
 
-// how a mesh looks, from a .mat file. Every mesh that names the same file shares it. Check docs/materials.md
+// how a mesh looks, from a .mat file. Every mesh that names the same file shares it. Check docs/material.md
 struct Material {
     std::string shader  = "lit";                  // a name from app/Render/shaders.yaml
     std::string shading = "lambert";              // or toon or unlit, only for lit
     std::map<std::string, std::string> pieces;    // "vertex", "geometry" and "fragment": files that change a part of lit
     ShaderValues values;
+    std::map<std::string, unsigned int> textures; // by the sampler2D's name, the id on the graphics card
     IShader* program = nullptr;                   // null = it has a mistake, then the mesh is drawn with the normal shader
 };
 
@@ -39,6 +41,8 @@ struct Materials {
     std::map<std::string, std::map<std::string, std::string>> shaders;   // from shaders.yaml: name, then stage and file
     std::map<std::string, std::unique_ptr<Material>> loaded;             // by path. Null = couldn't be read
     std::map<std::string, std::unique_ptr<IShader>> programs;
+    std::map<std::string, unsigned int> images;                          // by path, the textures of all materials
+    TextureFilter textureFilter = TextureFilter::Trilinear;              // for the images loaded from now on. The engine sets it from the settings
     unsigned int frameBuffer = 0;
 
     explicit Materials(FileManager& files);

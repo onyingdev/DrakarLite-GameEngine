@@ -99,7 +99,7 @@ All of them return the first match. If the same scene is placed twice, `findScen
 
 ## Changing how an object looks
 
-A script can change the values of its material, for example `mesh->values["uExplode"] = 0.5f;`. Check materials.md
+A script can change the values of its material, for example `mesh->values["uExplode"] = 0.5f;`. Check material.md
 
 ## Creating and deleting objects
 

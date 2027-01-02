@@ -68,6 +68,7 @@ void Engine::init() {
 
     m_scenes.textureFilter = m_settings.render.textureFilter;
     m_scenes.faceCulling   = m_settings.render.faceCulling;
+    m_scenes.materials.textureFilter = m_settings.render.textureFilter;
     m_world.root = m_scenes.loadScene(m_settings.scene);
     auto tools   = m_scenes.loadScene("assets/scenes/tools.scn");
     if (!m_world.root) throw std::runtime_error("[Engine] can't start with " + m_settings.scene + ", see the messages above. Another one can be set in app/Config/settings.yaml");

@@ -2,7 +2,7 @@
 uniform vec3  uGlow;
 uniform float uPulseSpeed;
 
-void changePixel(inout Pixel p)
+void changeFragment(inout Fragment f)
 {
-    p.glow = uGlow * (0.5 + 0.5 * sin(time * uPulseSpeed));
+    f.glow = uGlow * (0.5 + 0.5 * sin(time * uPulseSpeed));
 }

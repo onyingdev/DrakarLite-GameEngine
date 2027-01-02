@@ -7,7 +7,9 @@
 #include <utility>
 #include <vector>
 #include <ryml.hpp>
+#include <stb_image.h>
 #include "Core/Yaml.h"
+#include "Render/GL/GLmodel.h"
 #include "Render/GL/GLShader.h"
 
 static const std::pair<std::string, GLenum> stageKinds[] = {
@@ -158,6 +160,33 @@ const Material* Materials::load(const std::string& file, const std::string& user
                 if (readValue(one, number)) material->values[text(one.key())] = number;
                 else std::cerr << "[Materials] " << path << ": " << text(one.key()) << " must be true, false, a number or a list of 2 to 4 numbers\n";
             }
+        } else if (name == "textures" && line.is_map()) {
+            for (ryml::ConstNodeRef one : line.children()) {
+                const std::string image = one.has_val() ? FileManager::clean(text(one.val())) : "";
+                if (image.empty()) {
+                    std::cerr << "[Materials] " << path << ": " << text(one.key()) << " must be an image file\n";
+                    continue;
+                }
+                files.records[path].uses.insert(image);
+                if (!images.contains(image)) {
+                    TextureData picture;
+                    std::string bytes;
+                    if (files.read(image, bytes, path)) {
+                        int channelsInFile = 0;
+                        unsigned char* pixels = stbi_load_from_memory((const unsigned char*)bytes.data(), (int)bytes.size(),
+                                                                      &picture.width, &picture.height, &channelsInFile, 4);
+                        if (pixels) {
+                            picture.channels = 4;
+                            picture.pixels.assign(pixels, pixels + (size_t)picture.width * picture.height * 4);
+                            stbi_image_free(pixels);
+                        } else {
+                            std::cerr << "[Materials] " << image << ": can't read this image, " << stbi_failure_reason() << "\n";
+                        }
+                    }
+                    images[image] = uploadTexture(picture, textureFilter);
+                }
+                material->textures[text(one.key())] = images[image];
+            }
         } else {
             std::cerr << "[Materials] " << path << ": can't use \"" << name << ": " << value << "\"\n";
         }
@@ -167,8 +196,12 @@ const Material* Materials::load(const std::string& file, const std::string& user
 
     material->program = program(*material);
     if (!material->program) std::cerr << "[Materials] " << path << ": drawn with the normal shader, see the messages above\n";
-    else for (const auto& [name, value] : material->values)
-        if (!material->program->has(name)) std::cerr << "[Materials] " << path << ": the shader doesn't use " << name << "\n";
+    else {
+        for (const auto& [name, value] : material->values)
+            if (!material->program->has(name)) std::cerr << "[Materials] " << path << ": the shader doesn't use " << name << "\n";
+        for (const auto& [name, texture] : material->textures)
+            if (!material->program->has(name)) std::cerr << "[Materials] " << path << ": the shader doesn't use " << name << "\n";
+    }
 
     loaded[path] = std::move(material);
     return loaded[path].get();
@@ -227,6 +260,8 @@ void Materials::setFrame(const FrameValues& values) {
 void Materials::clear() {
     loaded.clear();
     programs.clear();
+    for (const auto& [path, texture] : images) glDeleteTextures(1, &texture);
+    images.clear();
     if (frameBuffer) glDeleteBuffers(1, &frameBuffer);
     frameBuffer = 0;
 }

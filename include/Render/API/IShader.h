@@ -20,4 +20,7 @@ class IShader {
         virtual void setVec4 (const std::string& name, const glm::vec4& value) const = 0;
         virtual void setMat3 (const std::string& name, const glm::mat3& value) const = 0;
         virtual void setMat4 (const std::string& name, const glm::mat4& value) const = 0;
+
+        // for a sampler2D. Every texture of one shader needs its own slot, 0 is the model's texture
+        virtual void setTexture(const std::string& name, int slot, unsigned int texture) const = 0;
 };
