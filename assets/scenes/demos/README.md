@@ -26,7 +26,7 @@ The demo opens by default. To open another scene, change this line in `app/Confi
 scene: assets/scenes/demos/MC-village-demo.scn
 ```
 
-The demo starts playing right away. Place your golems and barriers, then press Space to send the first wave.
+Press the play button in the toolbar to start the demo. Place your golems and barriers, then press Space to send the first wave.
 You win a wave when all zombies are dead, and lose when all villagers are.
 
 ## Controls
@@ -41,9 +41,8 @@ You win a wave when all zombies are dead, and lose when all villagers are.
 | Arrow keys, or right click + drag | Move the camera |
 | Middle click + drag | Turn the camera |
 | Mouse wheel | Zoom |
-| P | Play / stop |
-| O | Pause |
 | F11 | Windowed / borderless |
-| Escape | Quit |
+
+Play, stop and pause are buttons in the toolbar at the top. To quit, use File > Quit or the X in the top right corner.
 
 The keys can be changed in `app/Config/input.yaml` (demo and camera) and `app/Config/engine_input.yaml` (engine).

@@ -1,12 +1,10 @@
-# Keys of the engine and the editor: play, pause, quit, the mouse and the camera while stopped
+# Keys of the engine and the editor: fullscreen, the mouse and the camera while stopped
+# Play, pause and quit have no keys, they are in the editor's toolbar and menu
 # The game's own keys are in input.yaml. How to write a line is explained there too
 alwaysOn: [System, Viewport]   # these groups answer whatever is open
 
 actions:
   System:
-    Quit: Escape
-    Play: P
-    Pause: O
     ToggleFullscreen: F11   # windowed <-> borderless
     FreeCursor: LeftAlt+LeftShift+Q   # shows the mouse while playing
     LockCursor: MouseLeft             # on the game's picture: hides it again

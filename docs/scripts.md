@@ -48,7 +48,6 @@ classDiagram
     ScriptBase <|-- EngineScript
     Script <|-- PlayerScript
     Script <|-- FollowScript
-    EngineScript <|-- PlayControls
     EngineScript <|-- ViewportCamera
     EngineScript <|-- MouseTurn
 ```

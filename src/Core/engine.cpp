@@ -108,7 +108,6 @@ void Engine::frame() {
     else                m_input.close("Pause");
 
     m_input.update(m_window->time());
-    if (m_input.pressed("Quit")) requestQuit();
     if (m_input.pressed("ToggleFullscreen")) {
         WindowSettings window = m_settings.window;
         window.mode = window.mode == WindowMode::Windowed ? WindowMode::Borderless : WindowMode::Windowed;
